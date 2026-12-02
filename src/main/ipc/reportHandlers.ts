@@ -124,43 +124,67 @@ export function registerReportHandlers() {
       const startDate = start ? new Date(start) : today;
       const endDate = end ? new Date(end) : tomorrow;
 
-      // Obtener categorías con sus productos y ventas
-      const categories = await prisma.category.findMany({
-        where: { active: true },
-        include: {
-          products: {
-            where: { active: true },
-            include: {
-              saleItems: {
-                where: {
-                  sale: {
-                    status: 'COMPLETED',
-                    createdAt: {
-                      gte: startDate,
-                      lt: endDate,
-                    },
-                  },
-                },
-              },
+      // [Fase 5 / PERF-02] Antes se traían todas las categorías con todos sus
+      // productos y todos los saleItems del período, y se sumaba en JS. Ahora
+      // SQLite agrupa por producto y sólo se leen los productos vendidos.
+      const grouped = await prisma.saleItem.groupBy({
+        by: ['productId'],
+        where: {
+          sale: {
+            status: 'COMPLETED',
+            createdAt: {
+              gte: startDate,
+              lt: endDate,
             },
           },
+          product: {
+            active: true,
+            category: { active: true },
+          },
         },
+        _sum: { quantity: true, subtotal: true },
       });
 
-      const result = categories.map(cat => {
-        const totalQuantity = cat.products.reduce((sum, prod) => 
-          sum + prod.saleItems.reduce((s, item) => s + item.quantity, 0), 0);
-        const totalRevenue = cat.products.reduce((sum, prod) => 
-          sum + prod.saleItems.reduce((s, item) => s + item.subtotal, 0), 0);
+      if (grouped.length === 0) {
+        return { success: true, data: [] };
+      }
 
-        return {
-          categoryId: cat.id,
-          categoryName: cat.name,
-          color: cat.color,
-          totalQuantity,
-          totalRevenue,
+      const products = await prisma.product.findMany({
+        where: { id: { in: grouped.map(item => item.productId) } },
+        select: {
+          id: true,
+          category: { select: { id: true, name: true, color: true } },
+        },
+      });
+      const categoryByProduct = new Map(products.map(product => [product.id, product.category]));
+
+      const totals = new Map<string, {
+        categoryId: string;
+        categoryName: string;
+        color: string;
+        totalQuantity: number;
+        totalRevenue: number;
+      }>();
+
+      for (const item of grouped) {
+        const category = categoryByProduct.get(item.productId);
+        if (!category) continue;
+
+        const current = totals.get(category.id) ?? {
+          categoryId: category.id,
+          categoryName: category.name,
+          color: category.color,
+          totalQuantity: 0,
+          totalRevenue: 0,
         };
-      }).filter(c => c.totalQuantity > 0)
+
+        current.totalQuantity += item._sum.quantity ?? 0;
+        current.totalRevenue += item._sum.subtotal ?? 0;
+        totals.set(category.id, current);
+      }
+
+      const result = Array.from(totals.values())
+        .filter(c => c.totalQuantity > 0)
         .sort((a, b) => b.totalRevenue - a.totalRevenue);
 
       return { success: true, data: result };

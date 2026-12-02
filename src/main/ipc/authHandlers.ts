@@ -30,6 +30,72 @@ let currentSession: {
   role: 'ADMIN' | 'CASHIER';
 } | null = null;
 
+// [Fase 5 / SEC-05] La sesión se guarda en el proceso principal y no en el
+// renderer: antes `auth:restoreSession` aceptaba cualquier `userId` enviado por
+// la ventana, así que un renderer comprometido podía abrir una sesión de ADMIN.
+// Ahora sólo se restaura el usuario que quedó guardado acá tras un login real.
+const SESSION_FILE = 'session.json';
+
+function sessionFilePath(): string {
+  return path.join(app.getPath('userData'), SESSION_FILE);
+}
+
+function persistSession(userId: string): void {
+  try {
+    const file = sessionFilePath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ userId }), 'utf-8');
+  } catch (error) {
+    logger.warn('Auth', 'No se pudo guardar la sesión', error);
+  }
+}
+
+function clearPersistedSession(): void {
+  try {
+    fs.unlinkSync(sessionFilePath());
+  } catch {
+    // No había sesión guardada: nada que limpiar.
+  }
+}
+
+function readPersistedUserId(): string | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(sessionFilePath(), 'utf-8')) as { userId?: unknown };
+    return typeof raw.userId === 'string' && raw.userId.length > 0 ? raw.userId : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reabre en el proceso principal la sesión guardada por un login anterior.
+ * Se llama al arrancar, después de inicializar la base de datos.
+ */
+export async function restorePersistedSession(): Promise<void> {
+  const userId = readPersistedUserId();
+  if (!userId) return;
+
+  try {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+
+    if (!user || !user.active) {
+      clearPersistedSession();
+      return;
+    }
+
+    currentSession = {
+      userId: user.id,
+      username: user.username,
+      name: user.name,
+      role: user.role as 'ADMIN' | 'CASHIER',
+    };
+    setCurrentUser(user.id);
+    logger.info('Auth', `Sesión restaurada para ${user.username}`);
+  } catch (error) {
+    logger.warn('Auth', 'No se pudo restaurar la sesión guardada', error);
+  }
+}
+
 interface SeparateCashProductSummary {
   productId: string;
   productName: string;
@@ -315,6 +381,7 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
 
       // Setear usuario para handlers de stock
       setCurrentUser(user.id);
+      persistSession(user.id);
 
       return {
         success: true,
@@ -351,6 +418,7 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
       };
 
       setCurrentUser(user.id);
+      persistSession(user.id);
 
       return {
         success: true,
@@ -371,6 +439,7 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
   ipcMain.handle('auth:logout', async () => {
     currentSession = null;
     setCurrentUser(null);
+    clearPersistedSession();
     return { success: true };
   });
 
@@ -382,15 +451,23 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
     return { success: true, data: currentSession };
   });
 
-  // Restaurar sesión (cuando el frontend tiene usuario guardado pero el backend se reinició)
-  ipcMain.handle('auth:restoreSession', async (_, userId: string) => {
+  // Restaurar sesión (cuando el frontend tiene usuario guardado pero el backend se reinició).
+  // [Fase 5 / SEC-05] No recibe `userId`: usa el guardado por este proceso.
+  ipcMain.handle('auth:restoreSession', async () => {
     try {
+      const userId = readPersistedUserId();
+
+      if (!userId) {
+        return { success: false, data: null, error: 'No hay sesión guardada' };
+      }
+
       const user = await prisma.user.findUnique({
         where: { id: userId },
       });
 
       if (!user || !user.active) {
-        return { success: false, error: 'Usuario no encontrado o inactivo' };
+        clearPersistedSession();
+        return { success: false, data: null, error: 'Usuario no encontrado o inactivo' };
       }
 
       // Restaurar sesión

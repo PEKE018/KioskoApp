@@ -82,7 +82,8 @@ export const useAuthStore = create<AuthState>()(
       checkSession: async () => {
         const state = useAuthStore.getState();
         
-        // Si hay usuario guardado en localStorage, intentar restaurar sesión en backend
+        // Si hay usuario guardado en localStorage, reconciliar con la sesión del
+        // proceso principal (Fase 5 / SEC-05: la sesión autoritativa vive en main).
         if (state.user) {
           try {
             // Primero verificar si el backend tiene sesión
@@ -92,12 +93,13 @@ export const useAuthStore = create<AuthState>()(
             };
             
             if (currentResult.success && currentResult.data) {
-              // Backend tiene sesión, todo OK
+              // Backend tiene sesión: usarla como fuente de verdad
+              set({ user: currentResult.data });
               return;
             }
             
-            // Backend no tiene sesión, restaurarla
-            const restoreResult = await window.api.auth.restoreSession(state.user.id) as {
+            // Backend no tiene sesión, restaurar la que guardó el proceso principal
+            const restoreResult = await window.api.auth.restoreSession() as {
               success: boolean;
               data?: User;
               error?: string;

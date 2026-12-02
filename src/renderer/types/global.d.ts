@@ -44,7 +44,7 @@ declare global {
         loginWithPin: (pin: string) => Promise<unknown>;
         logout: () => Promise<unknown>;
         getCurrentUser: () => Promise<unknown>;
-        restoreSession: (userId: string) => Promise<unknown>;
+        restoreSession: () => Promise<unknown>;
         changePassword: (oldPassword: string, newPassword: string) => Promise<unknown>;
         getInitialCredentials: () => Promise<unknown>;
       };

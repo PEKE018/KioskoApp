@@ -1,11 +1,12 @@
 import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'path';
 import fs from 'fs';
+import { pathToFileURL } from 'url';
 import { registerProductHandlers } from './ipc/productHandlers';
 import { registerCategoryHandlers } from './ipc/categoryHandlers';
 import { registerSaleHandlers } from './ipc/saleHandlers';
 import { registerStockHandlers } from './ipc/stockHandlers';
-import { registerAuthHandlers, getCurrentSession } from './ipc/authHandlers';
+import { registerAuthHandlers, getCurrentSession, restorePersistedSession } from './ipc/authHandlers';
 import { installIpcGuards } from './ipc/ipcGuards';
 import { registerSettingsHandlers } from './ipc/settingsHandlers';
 import { registerCustomerHandlers } from './ipc/customerHandlers';
@@ -106,6 +107,21 @@ async function createWindow() {
     show: false, // No mostrar hasta que esté lista
   });
 
+  // [Fase 5 / SEC-06] La ventana sólo puede mostrar la app. Sin esto, un enlace
+  // o un `window.location` podía navegar a un sitio remoto dentro de la ventana
+  // que tiene `window.api`, o abrir ventanas nuevas.
+  const allowedOrigin = isDev
+    ? 'http://localhost:5174'
+    : pathToFileURL(path.join(__dirname, '../renderer/index.html')).toString();
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith(allowedOrigin)) {
+      event.preventDefault();
+      logger.warn('Security', `Navegación externa bloqueada: ${url}`);
+    }
+  });
+
   // Mostrar cuando esté lista
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
@@ -165,6 +181,10 @@ app.whenReady().then(async () => {
     // Inicializar base de datos
     await initDatabase();
     logger.info('Database', 'Base de datos inicializada');
+
+    // [Fase 5 / SEC-05] Reabrir la sesión que guardó el proceso principal tras
+    // el último login válido (el renderer ya no puede elegir el usuario).
+    await restorePersistedSession();
     
     await createWindow();
     logger.info('App', 'Ventana principal creada');

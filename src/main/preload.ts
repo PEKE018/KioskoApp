@@ -57,7 +57,7 @@ contextBridge.exposeInMainWorld('api', {
     loginWithPin: (pin: string) => ipcRenderer.invoke('auth:loginWithPin', pin),
     logout: () => ipcRenderer.invoke('auth:logout'),
     getCurrentUser: () => ipcRenderer.invoke('auth:getCurrentUser'),
-    restoreSession: (userId: string) => ipcRenderer.invoke('auth:restoreSession', userId),
+    restoreSession: () => ipcRenderer.invoke('auth:restoreSession'),
     changePassword: (oldPassword: string, newPassword: string) => 
       ipcRenderer.invoke('auth:changePassword', oldPassword, newPassword),
     getInitialCredentials: () => ipcRenderer.invoke('auth:getInitialCredentials'),
@@ -205,7 +205,7 @@ declare global {
         loginWithPin: (pin: string) => Promise<unknown>;
         logout: () => Promise<unknown>;
         getCurrentUser: () => Promise<unknown>;
-        restoreSession: (userId: string) => Promise<unknown>;
+        restoreSession: () => Promise<unknown>;
         changePassword: (oldPassword: string, newPassword: string) => Promise<unknown>;
       };
       users: {
