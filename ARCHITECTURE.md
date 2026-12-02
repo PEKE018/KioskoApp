@@ -247,20 +247,31 @@ escaneo/búsqueda o hay un modal abierto (S-04). El lector escribe en un `<input
 > reconcilia el `localStorage` con lo que responde el backend.
 > Los movimientos de stock usan el usuario de la sesión, no el `userId` que manda el renderer.
 
-## 7. Licencias (estado actual, con honestidad)
+## 7. Licencias (fase 7 — LIC-01 resuelto)
 
-`licenseHandlers.ts` implementa un esquema basado en un archivo `license.key` cifrado con AES-256-CBC:
+Diseño híbrido Ed25519 + Firebase:
 
-- La clave secreta está **hardcodeada** en el código.
-- El IV es fijo y **no hay firma ni MAC**.
-- El `machineId` se deriva de hostname + plataforma + modelo de CPU.
-- Si no hay archivo de licencia, **se crea un trial de 15 días automáticamente**.
-- `checkLicense()` en `index.ts` **solo loguea**: la app funciona igual sin licencia válida.
+- **Validación local con Ed25519.** La clave pública va embebida en la app; la privada vive
+  fuera del repo (`.license-keys/private.pem`, gitignored) y se usa con
+  `scripts/generate-license.js`. Un token es `base64url(payload).base64url(firma)`.
+  Sin firma válida no se acepta: no se puede generar licencias aunque se decompile la app.
+- **Phone-home a Firestore cada 7 días** sólo para revocación/no-pago, con gracia offline de
+  30 días. La validación principal es local: la app funciona sin internet (crítico para POS).
+- **Trial de 15 días** generado localmente (best effort, no es el foco de seguridad).
+- **Revocación:** cambiar `status` a `revoked` en la consola de Firebase. El cliente lo
+  detecta en el siguiente phone-home (≤7 días) y la app se bloquea.
+- **Panel de gestión:** la consola de Firebase (gratis) o una app web separada que consulte
+  Firestore. No se construyó UI dentro de StockPOS.
+- **Configuración requerida:** `FIREBASE_PROJECT_ID` y `FIREBASE_API_KEY` en
+  `src/main/ipc/licenseHandlers.ts` (reemplazar los placeholders `REPLACE_WITH_...`).
+  Reglas de seguridad en `firestore.rules`.
+- `checkLicense()` en `index.ts` sigue siendo informativo (solo loguea); la app no se cierra
+  por licencia inválida, pero `license:validate` refleja el estado real.
 
-**Esto no es una protección efectiva.** Cualquier persona con acceso a los archivos puede generar
-licencias o renovar el trial indefinidamente. Está documentado como hallazgo LIC-01; el rediseño
-(tokens firmados Ed25519, clave privada solo en un backend, revocación y gracia offline) sigue
-pendiente en el plan de implementación. **No construir funcionalidad comercial que dependa del esquema actual.**
+**Limitaciones conocidas:**
+- El trial sigue siendo renovable borrando el archivo de licencia (es gratis, no es el foco).
+- La revocación tarda hasta 7 días en aplicarse (intervalo de phone-home).
+- El machineId se deriva de hostname + plataforma + CPU (débil, pero suficiente).
 
 ## 8. Actualizaciones
 

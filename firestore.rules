@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Licencias: cualquier cliente puede leer su propio documento por ID
+    // (el ID es un UUID, no enumerable). Solo el admin (vos) puede escribir.
+    match /licenses/{licenseId} {
+      allow read: if true;
+      allow write: if false; // Escrituras solo desde la consola de Firebase o el script con API key
+    }
+  }
+}

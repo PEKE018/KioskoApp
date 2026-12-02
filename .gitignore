@@ -23,6 +23,9 @@ release/builder-effective-config.yaml
 release/latest.yml
 release/.icon-ico/
 
+# Claves de licencia (privada NUNCA se commitea)
+.license-keys/
+
 # Database
 *.db
 *.db-journal

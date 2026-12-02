@@ -79,8 +79,8 @@ function getIconPath(): string | undefined {
 }
 
 // Verificar licencia al inicio
-function checkLicense(): boolean {
-  const licenseInfo = validateLicense();
+async function checkLicense(): Promise<boolean> {
+  const licenseInfo = await validateLicense();
   if (!licenseInfo.isValid) {
     logger.warn('License', licenseInfo.message);
     // En producción podrías mostrar un diálogo y cerrar la app
@@ -185,7 +185,7 @@ app.whenReady().then(async () => {
     }
 
     // Verificar licencia
-    checkLicense();
+    await checkLicense();
     
     // Inicializar base de datos
     await initDatabase();
