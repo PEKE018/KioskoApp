@@ -1,4 +1,4 @@
-# Guía de Producción - KioskoApp
+# Guía de Producción - StockPOS
 
 ## Checklist para Release a Producción
 
@@ -6,32 +6,28 @@
 
 - [ ] **Tests pasando**: `npm run test:run`
 - [ ] **Build exitoso**: `npm run build`
-- [ ] **Sin errores de TypeScript**
-- [ ] **Versión actualizada** en `package.json`
+- [ ] **Sin errores de TypeScript** (`tsc -p tsconfig.main.json` y `tsconfig.json`)
+- [ ] **Versión actualizada** en `package.json` (la misma que vas a publicar)
+- [ ] **`npm run release:verify` OK** (ver más abajo: valida `latest.yml` contra el instalador real)
 
 ### ✅ Seguridad
 
-- [ ] Las credenciales por defecto se generan aleatoriamente
-- [ ] Logger configurado (sin console.log en producción)
+- [ ] Las credenciales por defecto se generan aleatoriamente (`CREDENCIALES_INICIALES.txt`, no se versiona)
+- [ ] Logger configurado (sin `console.log` en producción)
 - [ ] Contraseñas hasheadas con bcrypt
 
 ### ✅ Backup
 
-- [ ] Sistema de backup automático funcionando
-- [ ] Backups se guardan en `%APPDATA%/KioskoApp/backups`
-- [ ] Mantiene los últimos 10 backups
-
-### ✅ Licencias
-
-- [ ] Sistema de licencias configurado
-- [ ] Período de prueba: 15 días
-- [ ] Generador de licencias disponible
+- [ ] Sistema de backup funcionando (copia consistente con `VACUUM INTO`, no copia del `.db` en caliente)
+- [ ] Backups en `%APPDATA%/StockPOS/backups`
+- [ ] Copia adicional en `Documentos/stockpos-backups`
+- [ ] Se mantienen los últimos 10 backups; los `PRE-UPDATE-*` **no** se rotan
 
 ### ✅ Documentación
 
-- [ ] Manual de usuario completo: `docs/MANUAL_USUARIO.md`
-- [ ] Guía de firma de código: `docs/FIRMA_DE_CODIGO.md`
-- [ ] Arquitectura documentada: `ARCHITECTURE.md`
+- [ ] Manual de usuario: `docs/MANUAL_USUARIO.md`
+- [ ] Firma de código (opcional): `docs/FIRMA_DE_CODIGO.md`
+- [ ] Arquitectura: `ARCHITECTURE.md`
 
 ---
 
@@ -42,14 +38,15 @@
 ```json
 // package.json
 {
-  "version": "1.1.0"
+  "version": "2.1.0"
 }
 ```
 
 Seguir [SemVer](https://semver.org/):
-- **MAJOR** (1.0.0 → 2.0.0): Cambios incompatibles
-- **MINOR** (1.0.0 → 1.1.0): Nuevas funcionalidades
-- **PATCH** (1.0.0 → 1.0.1): Corrección de bugs
+
+- **MAJOR** (2.0.0 → 3.0.0): cambios incompatibles
+- **MINOR** (2.0.0 → 2.1.0): nuevas funcionalidades
+- **PATCH** (2.0.0 → 2.0.1): corrección de bugs
 
 ### 2. Compilar
 
@@ -63,166 +60,154 @@ npm run build
 npm run package
 ```
 
-El instalador se genera en `release/KioskoApp Setup X.X.X.exe`
+Genera en `release/`: el instalador NSIS, su `.blockmap` y `latest.yml`.
 
-### 4. Probar Instalador
+### 4. Verificar los artefactos (obligatorio)
 
-1. Instalar en una máquina limpia (VM o PC de prueba)
-2. Verificar que la app inicia correctamente
-3. Verificar credenciales iniciales en el archivo generado
-4. Probar funcionalidades principales:
-   - Login
-   - POS (agregar productos, cobrar)
-   - Stock
-   - Backup/Restore
-   - Cierre de caja
+```bash
+npm run release:verify
+```
 
-### 5. Firmar (Opcional pero Recomendado)
+Comprueba que:
 
-Ver `docs/FIRMA_DE_CODIGO.md` para instrucciones detalladas.
+- la versión de `latest.yml` coincide con `package.json`;
+- el nombre de archivo del yml **no tiene espacios** (si los tiene, el updater pide una URL que da 404);
+- el `.exe` existe en `release/`, con el tamaño y el sha512 que declara el yml.
+
+Si falla, **no publiques**: la actualización no va a llegar a los clientes.
+
+### 5. Probar en una máquina limpia
+
+1. Instalar en una VM o PC de prueba.
+2. Verificar que la app inicia y las credenciales iniciales están en el archivo generado.
+3. Probar: login, POS, Stock, Caja (apertura/cierre), Backup/Restore.
+4. Probar una actualización desde la versión anterior publicada (ver "Actualizaciones").
+
+### 6. Firmar (opcional)
+
+Ver `docs/FIRMA_DE_CODIGO.md`. La app funciona sin firma; Windows muestra "editor desconocido"
+en el SmartScreen. Hoy `win.signAndEditExecutable` está en `false` en `package.json`.
 
 ---
 
 ## Distribución
 
-### Opción 1: USB/Pendrive
+### Opción 1: GitHub Releases (la que usa el updater)
 
-1. Copiar `KioskoApp Setup X.X.X.exe` al pendrive
-2. Agregar archivo `LEAME.txt` con instrucciones básicas
-3. Opcional: Agregar el manual de usuario en PDF
+1. Crear el tag: `git tag v2.1.0 && git push origin v2.1.0`
+2. Crear el Release en GitHub y adjuntar **exactamente** los archivos de `release/`:
+   - `StockPOS-Setup-2.1.0.exe`
+   - `StockPOS-Setup-2.1.0.exe.blockmap`
+   - `latest.yml`
+3. Verificar que `latest.yml` publicado apunte al mismo nombre de archivo que subiste.
 
-### Opción 2: Descarga Web
+**Requisito:** el repositorio `PEKE018/StockPOS` tiene que ser **público**. La app en la máquina
+del cliente descarga sin token; si el repo es privado, `electron-updater` no puede leer el release
+y las actualizaciones fallan en silencio (queda el error en los logs).
 
-1. Subir instalador a servidor/hosting
-2. Configurar electron-updater para actualizaciones automáticas
-3. Crear landing page con link de descarga
+### Opción 2: USB/Pendrive
 
-### Opción 3: GitHub Releases
+1. Copiar `StockPOS-Setup-X.X.X.exe` al pendrive.
+2. Agregar un `LEAME.txt` con instrucciones básicas (y opcionalmente el manual en PDF).
 
-1. Crear tag de versión: `git tag v1.0.0`
-2. Push del tag: `git push origin v1.0.0`
-3. Crear Release en GitHub con el instalador adjunto
+No requiere hosting, pero no recibe actualizaciones automáticas.
+
+### Opción 3: Servidor propio
+
+`setUpdateFeedURL('https://tu-servidor.com/updates')` en `src/main/services/autoUpdater.ts`.
+Estructura:
+
+```
+/updates/
+  ├── latest.yml
+  └── StockPOS-Setup-2.1.0.exe
+```
 
 ---
 
 ## Actualizaciones Automáticas
 
-### Configurar Servidor de Actualizaciones
+### Cómo funciona hoy
 
-#### GitHub Releases
+- `electron-updater` con `publish.provider: github` → `PEKE018/StockPOS` (configurado en `package.json`).
+- `autoDownload: false` y `autoInstallOnAppQuit: false`: el usuario decide descargar e instalar.
+- Al descargarse una actualización se crea un backup `PRE-UPDATE-to-<versión>-<fecha>.db` en
+  `%APPDATA%/StockPOS/backups` y en `Documentos/stockpos-backups`.
+- Al instalar, el **proceso principal** (no sólo la pantalla) verifica que **no haya una caja abierta**
+  y crea un **backup final** justo antes de cerrar. Si el backup falla, la instalación se cancela:
+  el usuario puede reintentar sin perder nada.
+- Si la versión nueva **no arranca dos veces seguidas**, al arrancar la app ofrece restaurar el backup
+  previo a la actualización. Antes de reemplazar nada se guarda un backup de seguridad de los datos
+  actuales (misma lógica que Restaurar Backup).
+- Las migraciones de esquema son aditivas (`schemaMigrations.ts`): nunca borran tablas ni columnas.
 
-En `src/main/services/autoUpdater.ts`:
+### Limitaciones conocidas
 
-```typescript
-setupGitHubReleases('tu-usuario', 'kiosko-app');
-```
-
-#### Servidor Propio
-
-```typescript
-setUpdateFeedURL('https://tu-servidor.com/updates');
-```
-
-### Estructura de Archivos en Servidor
-
-```
-/updates/
-  ├── latest.yml
-  └── KioskoApp Setup 1.1.0.exe
-```
-
-Contenido de `latest.yml`:
-```yaml
-version: 1.1.0
-files:
-  - url: KioskoApp Setup 1.1.0.exe
-    sha512: <hash del archivo>
-    size: <tamaño en bytes>
-path: KioskoApp Setup 1.1.0.exe
-sha512: <hash del archivo>
-releaseDate: '2024-01-15T10:00:00.000Z'
-```
+- **No hay canal beta**: el updater sólo lee releases estables del repo. Para probar una beta, publicá
+  un release de prueba en otro repo o usá `setUpdateFeedURL` contra una carpeta de prueba.
+- **No hay firma de código**: Windows muestra "editor desconocido". Active Directory/SmartScreen pueden
+  pedir confirmación extra al instalar.
+- **`asar` está desactivado** (`"asar": false`) a propósito: el cliente de Prisma y sus binarios se
+  resuelven desde disco. Activarlo requiere `asarUnpack` para esos binarios y probar el instalador
+  completo; hasta entonces no se toca.
+- La base de datos vive en `%APPDATA%/StockPOS/stockpos.db` y **nunca** se toca al actualizar ni al
+  desinstalar (`deleteAppDataOnUninstall: false`).
 
 ---
 
-## Licencias - Generación
+## Licencias
 
-### Generar Licencia (Node.js)
+> El sistema actual **no protege** (clave simétrica hardcodeada, sin firma). Está documentado como
+> hallazgo **LIC-01** en `ARCHITECTURE.md`; el rediseño (tokens Ed25519, activación y revocación)
+> está pendiente. No construir funcionalidad comercial que dependa del esquema actual.
 
-```javascript
-const { generateLicenseKey } = require('./src/main/ipc/licenseHandlers');
-
-// Licencia básica para 1 año
-const key = generateLicenseKey(
-  'cliente@email.com',
-  'basic',
-  'ANY',  // ANY = se vincula al primer equipo que la active
-  365     // días
-);
-
-console.log(key);
-```
-
-### Tipos de Licencia
+### Tipos de licencia previstos
 
 | Tipo | Características | Uso Recomendado |
 |------|-----------------|-----------------|
-| trial | POS, Stock, Clientes | Evaluación |
-| basic | + Backup | Kiosko pequeño |
-| pro | + Reportes, Multi-usuario | Kiosko mediano |
+| trial | POS, Stock, Clientes | Evaluación (15 días) |
+| basic | + Backup | Kiosco pequeño |
+| pro | + Reportes, Multi-usuario | Kiosco mediano |
 | enterprise | + Multi-sucursal, API | Cadena de kioscos |
 
 ---
 
 ## Soporte Post-Venta
 
-### Información Útil para Diagnóstico
+### Información útil para diagnóstico
 
 El cliente puede proporcionar:
+
 1. **ID de Máquina**: Configuración > Licencia > Ver ID
 2. **Versión**: Configuración > Acerca de
-3. **Logs**: `%APPDATA%/KioskoApp/logs/`
+3. **Logs**: `%APPDATA%/StockPOS/logs/`
+4. **Crash log**: `%APPDATA%/StockPOS/crash-log.txt`
+5. **Estado de actualización** (si la app no abre después de actualizar): `%APPDATA%/StockPOS/update-state.json`
+6. **Backups**: `%APPDATA%/StockPOS/backups` y `Documentos/stockpos-backups`
 
-### Problemas Comunes
+### Problemas comunes
 
 | Problema | Solución |
 |----------|----------|
-| No inicia | Verificar que no haya otra instancia corriendo |
+| No inicia | Verificar que no haya otra instancia corriendo; revisar `crash-log.txt` |
+| No abre después de actualizar | Restaurar el `PRE-UPDATE-*.db` más reciente (la app lo ofrece sola al segundo intento) |
 | Base de datos corrupta | Restaurar desde backup |
 | Licencia no válida | Verificar machine ID, generar nueva licencia |
 | Escáner no funciona | Configurar escáner en modo teclado |
+| La actualización no aparece | `npm run release:verify`; confirmar repo público y `latest.yml` con el nombre exacto |
 
 ---
 
 ## Registro de Cambios
 
-Mantener un archivo `CHANGELOG.md` con los cambios de cada versión:
+Mantener `CHANGELOG.md` con los cambios de cada versión.
 
 ```markdown
-## [1.1.0] - 2024-01-15
+## [2.1.0] - 2026-XX-XX
 
 ### Agregado
-- Sistema de backup automático
-- Licencias
-- Manual de usuario
+- ...
 
 ### Corregido
-- Error en cálculo de vuelto
-
-### Cambiado
-- Credenciales ahora se generan aleatoriamente
+- ...
 ```
-
----
-
-## Métricas de Éxito
-
-Después de la venta, considerar:
-- Número de instalaciones activas
-- Tickets de soporte por versión
-- Uso de funcionalidades
-- Feedback de usuarios
-
----
-
-**¡El proyecto está listo para producción!**

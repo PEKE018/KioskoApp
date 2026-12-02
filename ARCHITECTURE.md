@@ -48,7 +48,9 @@ src/
 │   │   ├── ipcGuards.ts           # Sesión/rol obligatorios en todos los canales
 │   │   └── licenseHandlers.ts     # Licencias (ver §7)
 │   ├── services/
-│   │   └── autoUpdater.ts         # Updates + backup pre-actualización
+│   │   ├── autoUpdater.ts         # Updates + backup pre-actualización
+│   │   ├── updateRollback.ts      # Rollback de datos si la versión nueva no arranca
+│   │   └── updateRollbackDecision.ts # Decisión pura (testeada)
 │   └── utils/
 │       └── logger.ts
 │
@@ -125,6 +127,7 @@ flowchart LR
 | Backups | `backups/` | `userData/backups/` |
 | Copia extra | — | `Documentos/stockpos-backups/` |
 | Sesión | `userData/session.json` | `userData/session.json` (sólo el `userId`; ver §6) |
+| Estado de actualización | `userData/update-state.json` | Sólo mientras hay una actualización sin confirmar (ver §8) |
 
 > La ruta de producción **no debe cambiar**: `legacyMigration.ts` la usa para detectar instalaciones previas.
 > Si cambiás `productName` en `package.json`, cambia `userData`; el nombre de archivo `stockpos.db` se mantiene fijo.
@@ -261,10 +264,21 @@ pendiente en el plan de implementación. **No construir funcionalidad comercial 
 
 ## 8. Actualizaciones
 
-- `electron-updater` con `publish.provider: github` → `PEKE018/StockPOS`.
+- `electron-updater` con `publish.provider: github` → `PEKE018/StockPOS`. El repo debe ser
+  **público**: la app del cliente no manda token y `electron-updater` no lee releases privados.
 - `autoDownload: false` y `autoInstallOnAppQuit: false`: el usuario decide cuándo descargar e instalar.
 - Antes de instalar, se crea un backup `PRE-UPDATE-*` en `userData/backups` y en Documentos.
-- No hay canal beta, ni firma de código, ni rollback automático si la versión nueva no abre.
+- El canal `updater:install` dejó de ser público: requiere sesión iniciada y el proceso principal
+  exige **caja cerrada** y un **backup fresco** antes de `quitAndInstall`. La comprobación del
+  renderer (`UpdateNotification`, `Settings`) es sólo informativa; la guarda real está en
+  `autoUpdater.ts`.
+- **Rollback (DIST-02):** instalar escribe `userData/update-state.json`. Si la versión nueva arranca
+  bien, el archivo se borra al crear la ventana. Si no llega a arrancar **dos veces seguidas**, el
+  arranque siguiente ofrece restaurar el `PRE-UPDATE-*` más reciente (con backup de seguridad previo)
+  y se relanza. Un cierre de golpe aislado (corte de luz) no dispara el diálogo.
+- `scripts/verify-release.js` (`npm run release:verify`) valida que `latest.yml` coincida con
+  `package.json`, que el nombre del asset no tenga espacios (bug de 1.1.0) y que el `.exe` exista con
+  el tamaño/sha512 declarados. `release/latest.yml` ya no se versiona: es un artefacto.
 
 ## 9. Problemas conocidos que afectan a este diseño
 
@@ -282,6 +296,7 @@ Consulta el informe de auditoría para el detalle completo. Los que **no** hay q
 npm run dev            # vite + tsc --watch + electron
 npm run build          # renderer (vite) + main (tsc)
 npm run package        # build + electron-builder (NSIS)
+npm run release:verify # valida latest.yml + instalador antes de publicar
 npm run test:run       # vitest, una pasada
 npm run db:generate    # prisma generate
 npm run db:studio      # prisma studio
