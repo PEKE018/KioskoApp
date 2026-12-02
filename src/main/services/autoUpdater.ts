@@ -8,10 +8,16 @@ import { BrowserWindow, ipcMain, app } from 'electron';
 import { logger } from '../utils/logger';
 import { getProductionDbPath, getBackupDir, getDocumentsBackupDir } from '../database/dbPaths';
 import { createBackup } from '../ipc/backupHandlers';
+import { prisma } from '../database/init';
+import { markUpdateInstalling } from './updateRollback';
 import fs from 'fs';
 import path from 'path';
 
 let mainWindow: BrowserWindow | null = null;
+
+// [Fase 6 / DIST-01] Versión que el updater ofreció/descargó. Se usa para
+// nombrar el backup final y para el estado de rollback.
+let pendingUpdateVersion: string | null = null;
 
 // Configurar auto-updater
 export function setupAutoUpdater(window: BrowserWindow): void {
@@ -36,6 +42,7 @@ export function setupAutoUpdater(window: BrowserWindow): void {
   });
 
   autoUpdater.on('update-available', (info) => {
+    pendingUpdateVersion = info.version;
     logger.info('Updater', 'Actualización disponible', info);
     sendToRenderer('update-available', {
       version: info.version,
@@ -69,6 +76,7 @@ export function setupAutoUpdater(window: BrowserWindow): void {
   });
 
   autoUpdater.on('update-downloaded', async (info) => {
+    pendingUpdateVersion = info.version;
     logger.info('Updater', 'Actualización descargada', info);
     
     // CRÍTICO: Crear backup preventivo antes de actualizar
@@ -135,8 +143,46 @@ function registerUpdateHandlers(): void {
   });
 
   // Instalar actualización (reinicia la app)
+  //
+  // [Fase 6 / DIST-01] La guarda de "caja abierta" que existía sólo en el
+  // renderer (UpdateNotification/Settings) no alcanza: el canal IPC se puede
+  // invocar sin pasar por esa pantalla. Acá se repite la guarda y, además, se
+  // exige un backup FRESCO justo antes de cerrar: el backup de
+  // `update-downloaded` puede ser viejo si el kiosco siguió vendiendo.
+  // Si el backup no se puede crear, NO se instala: el usuario puede reintentar.
   ipcMain.handle('updater:install', async () => {
     try {
+      const openCashRegister = await prisma.cashRegister.findFirst({
+        where: { status: 'OPEN' },
+        select: { id: true },
+      });
+
+      if (openCashRegister) {
+        logger.warn('Updater', 'Instalación bloqueada: hay una caja abierta');
+        return {
+          success: false,
+          error: 'Cierre la caja antes de instalar una actualización.',
+        };
+      }
+
+      const targetVersion = pendingUpdateVersion ?? 'desconocida';
+
+      logger.info('Updater', `Creando backup final antes de instalar ${targetVersion}...`);
+      const backup = await createPreUpdateBackup(targetVersion);
+
+      if (!backup.success) {
+        logger.error('Updater', 'Instalación cancelada: no se pudo crear el backup final', backup.error);
+        return {
+          success: false,
+          error: `No se pudo crear el backup previo a la actualización: ${backup.error ?? 'error desconocido'}`,
+        };
+      }
+
+      // Se escribe ANTES de cerrar: si la versión nueva no arranca, el
+      // arranque siguiente ofrece restaurar este mismo backup (DIST-02).
+      markUpdateInstalling(targetVersion, app.getVersion());
+
+      logger.info('Updater', `Instalando actualización ${targetVersion} (backup: ${backup.path})`);
       autoUpdater.quitAndInstall(false, true);
       return { success: true };
     } catch (error) {

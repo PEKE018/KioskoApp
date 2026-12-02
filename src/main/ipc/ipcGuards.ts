@@ -38,7 +38,10 @@ const PUBLIC_CHANNELS = new Set<string>([
   'license:getMachineId',
   'updater:check',
   'updater:download',
-  'updater:install',
+  // [Fase 6 / DIST-01] `updater:install` salió de los canales públicos: es
+  // una acción que cierra la app y no debe poder dispararse desde la pantalla
+  // de login. Requiere sesión (cualquier rol), y el proceso principal además
+  // exige caja cerrada y backup previo.
   'updater:getCurrentVersion',
 ]);
 

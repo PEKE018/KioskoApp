@@ -15,6 +15,7 @@ import { registerLicenseHandlers, validateLicense } from './ipc/licenseHandlers'
 import { registerReportHandlers } from './ipc/reportHandlers';
 import { initDatabase } from './database/init';
 import { setupAutoUpdater, checkForUpdatesOnStartup } from './services/autoUpdater';
+import { beginStartupAfterUpdate, markStartupComplete } from './services/updateRollback';
 import { logger } from './utils/logger';
 
 // Manejo global de errores no capturados
@@ -174,7 +175,15 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   try {
     logger.info('App', 'Iniciando StockPOS...');
-    
+
+    // [Fase 6 / DIST-02] Si la versión nueva no arrancó las últimas dos veces,
+    // se ofrece restaurar el backup previo ANTES de abrir la base de datos.
+    // Si el usuario acepta, la app se relanza sola y este arranque no sigue.
+    const updateRecoveryStarted = await beginStartupAfterUpdate();
+    if (updateRecoveryStarted) {
+      return;
+    }
+
     // Verificar licencia
     checkLicense();
     
@@ -188,6 +197,10 @@ app.whenReady().then(async () => {
     
     await createWindow();
     logger.info('App', 'Ventana principal creada');
+
+    // [Fase 6 / DIST-02] El arranque posterior a la actualización llegó hasta
+    // acá: no se cuenta como fallo y no se vuelve a ofrecer el rollback.
+    markStartupComplete();
 
     // Verificar actualizaciones en segundo plano (solo producción)
     if (!isDev) {

@@ -18,6 +18,10 @@ release/mac/
 release/linux-unpacked/
 release/builder-debug.yml
 release/builder-effective-config.yaml
+# Fase 6: latest.yml es un artefacto generado en cada empaquetado. Si queda
+# versionado, uno viejo puede subirse por error y apuntar a otro instalador.
+release/latest.yml
+release/.icon-ico/
 
 # Database
 *.db
