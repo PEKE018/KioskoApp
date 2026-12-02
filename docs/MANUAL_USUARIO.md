@@ -231,9 +231,12 @@ Si escanea un código nuevo:
 ## 9. Caja Registradora
 
 ### Abrir caja
-1. Al entrar al POS, el sistema detecta si hay caja abierta
+1. Al entrar al POS, el sistema detecta si su turno tiene caja abierta
 2. Si no hay caja, ingrese el monto inicial
 3. Clic en **Abrir Caja**
+
+Cada usuario tiene su propia caja: si otro turno dejó una caja abierta,
+usted puede abrir la suya sin cerrar la de esa persona.
 
 ### Cerrar caja
 1. Clic en **Cerrar Caja** en el POS

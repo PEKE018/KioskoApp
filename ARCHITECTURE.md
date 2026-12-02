@@ -1,194 +1,292 @@
-# 🏪 KioskoApp - Arquitectura del Sistema
+# StockPOS — Arquitectura real del sistema
 
-## Visión General
+> Este documento describe **lo que el código hace hoy**, no lo que se planea hacer.
+> Si encontrás una diferencia entre este archivo y `src/`, el código tiene razón: corregí el documento.
+>
+> Última revisión: auditoría técnica de la versión 2.0.1. Los problemas conocidos y el plan de
+> corrección están al final, referenciados por ID de hallazgo.
 
-Sistema de gestión de stock y ventas **especializado para kioscos**, diseñado para máxima velocidad y mínima fricción en la operatoria diaria.
+## 1. Stack
 
-## Stack Tecnológico
+| Componente | Tecnología | Notas |
+|---|---|---|
+| Desktop | Electron 28 | `nodeIntegration: false`, `contextIsolation: true` |
+| UI | React 18 + TypeScript | Vite como bundler |
+| Estado | Zustand | Un store por dominio, no un store global |
+| Estilos | Tailwind CSS | Tema oscuro por defecto |
+| Base de datos | **SQLite** | Archivo local, sin servidor |
+| ORM | **Prisma 5** | `PrismaClient` singleton en el proceso principal |
+| Logging | electron-log | `src/main/utils/logger.ts` |
+| Actualizaciones | electron-updater | GitHub Releases (`PEKE018/StockPOS`) |
+| Pruebas | Vitest | `src/tests/**` |
 
-| Componente | Tecnología | Justificación |
-|------------|------------|---------------|
-| Frontend | React 18 + TypeScript | UI reactiva, componentes reutilizables |
-| Desktop | Electron | App nativa Windows, acceso a hardware |
-| Backend | Node.js (en Electron main process) | Integración directa con DB |
-| Base de Datos | SQLite | Embebido, sin servidor, portable |
-| ORM | Prisma | Type-safe, migraciones automáticas |
-| UI Components | Tailwind CSS | Diseño rápido, consistente |
-| Estado | Zustand | Ligero, simple, performante |
-| Logging | electron-log | Logs persistentes para diagnóstico |
-| Actualizaciones | electron-updater | Actualizaciones automáticas |
+> **No hay PostgreSQL.** Versiones anteriores de este documento lo mencionaban por error.
+> Tampoco hay backend remoto: la aplicación es 100 % local.
 
-## Estructura de Carpetas
+## 2. Estructura de carpetas (real)
 
 ```
-StockApp/
-├── src/
-│   ├── main/                    # Proceso principal Electron
-│   │   ├── index.ts             # Entry point Electron
-│   │   ├── database/            # Conexión y queries PostgreSQL
-│   │   ├── services/            # Lógica de negocio
-│   │   └── ipc/                 # Handlers IPC (comunicación con renderer)
-│   │
-│   ├── renderer/                # Proceso renderer (React)
-│   │   ├── App.tsx
-│   │   ├── components/          # Componentes reutilizables
-│   │   │   ├── ui/              # Botones, inputs, modales
-│   │   │   ├── pos/             # Componentes del punto de venta
-│   │   │   ├── stock/           # Componentes de stock
-│   │   │   └── products/        # Componentes de productos
-│   │   ├── pages/               # Vistas principales
-│   │   │   ├── POS.tsx          # Punto de venta
-│   │   │   ├── Stock.tsx        # Control de stock
-│   │   │   ├── Products.tsx     # Gestión de productos
-│   │   │   ├── Categories.tsx   # Categorías
-│   │   │   ├── Reports.tsx      # Reportes
-│   │   │   └── Settings.tsx     # Configuración
-│   │   ├── hooks/               # Custom hooks
-│   │   ├── stores/              # Estado global (Zustand)
-│   │   ├── services/            # Llamadas IPC al main process
-│   │   └── utils/               # Utilidades
-│   │
-│   └── shared/                  # Código compartido
-│       ├── types/               # TypeScript types
-│       └── constants/           # Constantes
+src/
+├── main/                          # Proceso principal de Electron
+│   ├── index.ts                   # Entry point: ventana, ciclo de vida, errores globales
+│   ├── preload.ts                 # contextBridge → window.api
+│   ├── database/
+│   │   ├── dbPaths.ts             # ÚNICA fuente de verdad de rutas (DB y backups)
+│   │   ├── init.ts                # Conexión, migración legacy, seed inicial
+│   │   ├── schemaMigrations.ts    # DDL y migraciones aditivas (fuente de verdad del esquema)
+│   │   └── legacyMigration.ts     # Importación desde KioskoApp 1.0.19
+│   ├── ipc/
+│   │   ├── authHandlers.ts        # Login/PIN/sesión + usuarios + CAJA REGISTRADORA
+│   │   ├── productHandlers.ts     # Productos, búsqueda, combos
+│   │   ├── categoryHandlers.ts
+│   │   ├── saleHandlers.ts        # Ventas + descuento de stock + caja + fiado
+│   │   ├── stockHandlers.ts       # Movimientos de stock
+│   │   ├── customerHandlers.ts    # Clientes y pagos de deuda
+│   │   ├── reportHandlers.ts      # Reportes (filtran status COMPLETED)
+│   │   ├── settingsHandlers.ts    # AppConfig
+│   │   ├── backupHandlers.ts      # Crear/restaurar/exportar/importar backups
+│   │   ├── ipcGuards.ts           # Sesión/rol obligatorios en todos los canales
+│   │   └── licenseHandlers.ts     # Licencias (ver §7)
+│   ├── services/
+│   │   └── autoUpdater.ts         # Updates + backup pre-actualización
+│   └── utils/
+│       └── logger.ts
 │
-├── prisma/
-│   └── schema.prisma            # Esquema de base de datos
+├── renderer/                      # Interfaz React
+│   ├── App.tsx                    # Rutas + PrivateRoute/AdminRoute
+│   ├── main.tsx
+│   ├── components/
+│   │   ├── layout/Layout.tsx
+│   │   └── UpdateNotification.tsx
+│   ├── pages/
+│   │   ├── POS.tsx                # Punto de venta (captura de escaneo, carrito, pago)
+│   │   ├── Products.tsx  Categories.tsx  Stock.tsx
+│   │   ├── CashRegister.tsx  Customers.tsx  Reports.tsx
+│   │   ├── Settings.tsx  Users.tsx  Login.tsx  Setup.tsx
+│   ├── stores/
+│   │   ├── posStore.ts            # Carrito y creación de venta
+│   │   ├── productsStore.ts       # Catálogo + categorías
+│   │   ├── authStore.ts  settingsStore.ts  themeStore.ts
+│   │   └── posUIStore.ts          # Fullscreen, panel de atajos, voz
+│   ├── styles/globals.css
+│   ├── types/global.d.ts          # Tipos de window.api
+│   └── utils/updateState.ts
 │
-├── public/                      # Assets estáticos
-├── electron-builder.json        # Config de build
-├── package.json
-├── tsconfig.json
-└── vite.config.ts
+├── shared/
+│   └── utils/barcodeGenerator.ts  # Generador de códigos internos (main + renderer)
+│
+└── tests/
+    ├── database/  stores/  utils/
+    └── setup.ts
 ```
 
-## Modelo de Datos
+> El proceso de **caja** vive en `authHandlers.ts`, no en un módulo propio. Es deuda técnica conocida.
 
-### Entidades Principales
+## 3. Capas y comunicación
 
-```
-┌─────────────────┐     ┌─────────────────┐
-│    Category     │────<│     Product     │
-├─────────────────┤     ├─────────────────┤
-│ id              │     │ id              │
-│ name            │     │ barcode (único) │
-│ color           │     │ name            │
-│ icon            │     │ price           │
-│ order           │     │ cost            │
-└─────────────────┘     │ stock           │
-                        │ minStock        │
-                        │ unitsPerBox     │
-                        │ categoryId      │
-                        └─────────────────┘
-                                │
-                                │
-┌─────────────────┐     ┌───────┴─────────┐
-│      User       │     │    SaleItem     │
-├─────────────────┤     ├─────────────────┤
-│ id              │     │ id              │
-│ username        │     │ quantity        │
-│ password (hash) │     │ unitPrice       │
-│ role            │     │ productId       │
-│ pin (4 dígitos) │     │ saleId          │
-└─────────────────┘     └─────────────────┘
-        │                       │
-        │               ┌───────┴─────────┐
-        └──────────────>│      Sale       │
-                        ├─────────────────┤
-                        │ id              │
-                        │ total           │
-                        │ paymentMethod   │
-                        │ userId          │
-                        │ createdAt       │
-                        └─────────────────┘
-
-┌─────────────────┐     ┌─────────────────┐
-│  StockMovement  │     │   CashRegister  │
-├─────────────────┤     ├─────────────────┤
-│ id              │     │ id              │
-│ type (IN/OUT)   │     │ openedAt        │
-│ quantity        │     │ closedAt        │
-│ reason          │     │ initialAmount   │
-│ productId       │     │ finalAmount     │
-│ userId          │     │ userId          │
-│ createdAt       │     │ salesTotal      │
-└─────────────────┘     └─────────────────┘
+```mermaid
+flowchart LR
+  UI[Renderer React] -->|window.api.<dominio>.<método>| PRE[preload.ts]
+  PRE -->|ipcRenderer.invoke| IPC[ipcMain.handle]
+  IPC --> PR[PrismaClient]
+  PR --> DB[(stockpos.db)]
 ```
 
-## Flujos de Usuario Optimizados
+- El **renderer nunca toca Node ni la base**: solo `window.api` (expuesto por `contextBridge`).
+- El **proceso principal** concentra toda la lógica de negocio y el acceso a datos.
+- **Consecuencia importante:** todo el I/O corre en el hilo del main, que es único. Una consulta
+  lenta bloquea el resto de los `invoke` (ver hallazgo PERF-01).
 
-### 1. Carga de Mercadería (< 3 segundos por producto)
+### Canales IPC
 
+| Dominio | Canales |
+|---|---|
+| `products` | `getAll`, `getByBarcode`, `getByCategory`, `create`, `update`, `delete`, `search`, `getLowStock`, `getSimple`, `getCombos`, `getComboComponents`, `checkComboStock` |
+| `categories` | `getAll`, `create`, `update`, `delete`, `reorder` |
+| `sales` | `create`, `getToday`, `getByDateRange`, `getById`, `cancel`, `getDailySummary` |
+| `stock` | `add`, `remove`, `getMovements`, `getAllMovements`, `adjust` |
+| `auth` | `login`, `loginWithPin`, `logout`, `getCurrentUser`, `restoreSession`, `changePassword`, `getInitialCredentials` |
+| `users` | `getAll`, `create`, `update`, `delete` (solo ADMIN) |
+| `cashRegister` | `open`, `close`, `getCurrent`, `getHistory`, `getById`, `forceClose` |
+| `reports` | `salesByDay`, `topProducts`, `profit`, `byCategory`, `byCashier`, `cashierHistory` |
+| `settings` | `get`, `update` |
+| `customers` | `getAll`, `getById`, `search`, `create`, `update`, `delete`, `registerPayment`, `getWithDebt` |
+| `backup` | `create`, `restore`, `list`, `delete`, `export`, `import`, `getDir` |
+| `license` | `validate`, `activate`, `getInfo`, `hasFeature`, `getMachineId` |
+| `updater` | `check`, `download`, `install`, `getCurrentVersion` + eventos `update-*` |
+
+## 4. Persistencia
+
+### Rutas (una sola fuente de verdad: `dbPaths.ts`)
+
+| Dato | Desarrollo | Producción |
+|---|---|---|
+| Base de datos | `prisma/stockpos.db` | `%APPDATA%/StockPOS/stockpos.db` (`app.getPath('userData')`) |
+| Backups | `backups/` | `userData/backups/` |
+| Copia extra | — | `Documentos/stockpos-backups/` |
+
+> La ruta de producción **no debe cambiar**: `legacyMigration.ts` la usa para detectar instalaciones previas.
+> Si cambiás `productName` en `package.json`, cambia `userData`; el nombre de archivo `stockpos.db` se mantiene fijo.
+
+### Modelo de datos
+
+```mermaid
+erDiagram
+  Category ||--o{ Product : categoriza
+  Product ||--o{ SaleItem : vendido_en
+  Product ||--o{ StockMovement : mueve
+  Product ||--o{ ComboComponent : compone
+  Sale ||--o{ SaleItem : contiene
+  User ||--o{ Sale : registra
+  User ||--o{ StockMovement : autoriza
+  User ||--o{ CashRegister : abre
+  Customer ||--o{ Sale : debe
+  Customer ||--o{ CreditPayment : paga
+  CashRegister ||--o{ Sale : agrupa
 ```
-[Seleccionar Categoría] → [Escanear] → [Ingresar Cantidad] → [Enter]
-         ↓                    ↓              ↓                  ↓
-    1 clic/tecla         Automático      Solo números      Confirma
+
+| Modelo | Rol | Detalle a tener en cuenta |
+|---|---|---|
+| `User` | Usuarios | `role`: `ADMIN` \| `CASHIER`; `pin` único; `requirePasswordChange` |
+| `Category` | Categorías | `color`, `icon`, `order` |
+| `Product` | Productos | **`barcode` NO es único a propósito** (mismo código, productos distintos); `isCombo`, `separateCash`, `isCigarette` |
+| `ComboComponent` | Combos | Un combo no tiene stock propio: descuenta el de sus componentes |
+| `Sale` / `SaleItem` | Ventas | `paymentMethod`: CASH \| DEBIT \| CREDIT \| MIXED \| TRANSFER \| FIADO \| OTHER; `status`: COMPLETED \| CANCELLED \| PENDING |
+| `StockMovement` | Historial de stock | Guarda `stockBefore`/`stockAfter` y el `userId` |
+| `CashRegister` | Caja | **Una caja abierta por usuario/turno**: cada `userId` tiene la suya (S-08) |
+| `Customer` / `CreditPayment` | Fiado | `balance` positivo = debe |
+| `AppConfig` | Configuración | Registro único con `id = 'config'` |
+
+### Migraciones
+
+- **No hay carpeta `prisma/migrations/`.** El esquema se aplica con SQL en `schemaMigrations.ts`
+  (`CREATE TABLE IF NOT EXISTS` + `ALTER TABLE ADD COLUMN`).
+- Todas las migraciones deben ser **aditivas**. Nunca `DROP`, `DELETE` ni `migrate reset`.
+- **Las migraciones corren antes de cualquier consulta de Prisma** en `initDatabase()`: Prisma espera
+  todas las columnas declaradas en `schema.prisma`.
+- Si la base no existe, se intenta primero **migrar una instalación de KioskoApp** (`legacyMigration.ts`)
+  con validación y backup previo. Si la migración falla, **no se reemplaza por una base vacía**.
+
+### Backups
+
+- Manual desde Configuración y automático al cerrar la app (`window-all-closed`).
+- Se conservan los últimos **10** backups de usuario y los últimos **5** de seguridad.
+- Snapshot consistente con `VACUUM INTO` (sin copiar `.db` en caliente).
+- Un backup se inspecciona antes de restaurarlo: `PRAGMA integrity_check` + todas las tablas de
+  `schemaMigrations.ts` (módulo `backupValidation.ts`). Si no sirve, la base activa no se toca.
+- La restauración automática del arranque sólo ofrece backups que pasen esa inspección, y
+  únicamente cuando `stockpos.db` no existe (o está en 0 bytes): nunca reemplaza una base
+  existente, ni siquiera si pesa menos de 50 KB.
+- La rotación nunca borra `kioskoapp-pre-migration-*` (backup de la migración legacy).
+- Antes de cada actualización se crea un `PRE-UPDATE-to-<versión>-<fecha>.db`.
+- **Limitación conocida:** es una copia de archivo, no un snapshot consistente (hallazgo DB-05), y la
+  restauración no desconecta Prisma (hallazgo DB-01). Ver §9 antes de tocar este módulo.
+
+## 5. Flujos principales
+
+### Venta en el POS
+
+1. El cajero escanea (el lector es un **HID de teclado** que escribe en el input y envía `Enter`).
+2. `POS.handleScan` → `products:getByBarcode`.
+3. Si existe un producto → `posStore.addItem`. Si hay varios con el mismo código → selector.
+4. Si no existe el código → busca por nombre; si tampoco → ofrece crear el producto.
+5. `F2` abre el pago. Métodos: efectivo, débito, crédito, mixto, transferencia, fiado.
+6. `sales:create` ejecuta **una transacción**: crea `Sale` + `SaleItem`, descuenta stock (o componentes
+   del combo), registra `StockMovement`, incrementa la caja si entró efectivo y suma la deuda si es fiado.
+
+### Atajos del POS (los que existen realmente)
+
+| Tecla | Acción |
+|---|---|
+| `F1` | Panel de ayuda de atajos |
+| `F2` | Abrir pago |
+| `F4` | Buscar producto |
+| `F11` | Pantalla completa |
+| `F12` | Vaciar carrito |
+| `↑` `↓` | Navegar carrito / resultados |
+| `+` `-` | Cambiar cantidad del ítem seleccionado |
+| `Supr` | Eliminar ítem seleccionado |
+| `Esc` | Cerrar modal / salir de pantalla completa |
+
+> Estos atajos se capturan a nivel `window`, pero se ignoran cuando el foco está en el campo de
+escaneo/búsqueda o hay un modal abierto (S-04). El lector escribe en un `<input>` real, así que los
+> códigos con `-` (por ejemplo `ART-XXXX`) no se comen. Mantener esa guarda al agregar atajos.
+
+### Arranque
+
+1. `requestSingleInstanceLock()` (una sola instancia).
+2. `checkLicense()` — **solo escribe un log**, no bloquea (ver §7).
+3. `initDatabase()`: ruta → migración legacy si hace falta → `$connect` → crear tablas → migraciones → seed.
+4. `createWindow()` → registra todos los handlers IPC.
+5. En producción: chequeo de actualizaciones a los 10 s.
+
+## 6. Seguridad (estado actual)
+
+| Control | Estado |
+|---|---|
+| `contextIsolation` | ✅ activo |
+| `nodeIntegration` | ✅ desactivado |
+| `window.api` acotada | ✅ solo los métodos declarados en `preload.ts` |
+| Contraseñas | ✅ bcrypt (10 rondas) |
+| PIN | ✅ único por usuario |
+| CSP | ✅ aplicada con `<meta http-equiv="Content-Security-Policy">` en `index.html` (SEC-03). `script-src` admite `'unsafe-inline'` porque lo exige el preamble de React Refresh en desarrollo; no se permiten scripts remotos |
+| Validación de sesión/rol en IPC | ✅ `ipcGuards.ts` envuelve `ipcMain.handle` antes de registrar los handlers: exige sesión en todos los canales salvo la lista pública (login, setup, licencia y updater) y rol ADMIN en usuarios, categorías/edición de productos, stock manual, reportes, backups y cancelación de ventas (SEC-01) |
+| `asar` | ❌ desactivado: el código se distribuye legible (SEC-04) |
+| Firma de instaladores | ❌ no configurada |
+
+> **Limitación conocida:** `auth:restoreSession` sigue aceptando el `userId` que manda el renderer
+> (es el mecanismo para reabrir la sesión guardada en `localStorage`), así que no hay token de sesión
+> firmado. Cerrarlo requiere persistir la sesión en el proceso principal.
+> Los movimientos de stock usan el usuario de la sesión, no el `userId` que manda el renderer.
+
+## 7. Licencias (estado actual, con honestidad)
+
+`licenseHandlers.ts` implementa un esquema basado en un archivo `license.key` cifrado con AES-256-CBC:
+
+- La clave secreta está **hardcodeada** en el código.
+- El IV es fijo y **no hay firma ni MAC**.
+- El `machineId` se deriva de hostname + plataforma + modelo de CPU.
+- Si no hay archivo de licencia, **se crea un trial de 15 días automáticamente**.
+- `checkLicense()` en `index.ts` **solo loguea**: la app funciona igual sin licencia válida.
+
+**Esto no es una protección efectiva.** Cualquier persona con acceso a los archivos puede generar
+licencias o renovar el trial indefinidamente. Está documentado como hallazgo LIC-01; el rediseño
+(tokens firmados Ed25519, clave privada solo en un backend, revocación y gracia offline) sigue
+pendiente en el plan de implementación. **No construir funcionalidad comercial que dependa del esquema actual.**
+
+## 8. Actualizaciones
+
+- `electron-updater` con `publish.provider: github` → `PEKE018/StockPOS`.
+- `autoDownload: false` y `autoInstallOnAppQuit: false`: el usuario decide cuándo descargar e instalar.
+- Antes de instalar, se crea un backup `PRE-UPDATE-*` en `userData/backups` y en Documentos.
+- No hay canal beta, ni firma de código, ni rollback automático si la versión nueva no abre.
+
+## 9. Problemas conocidos que afectan a este diseño
+
+Consulta el informe de auditoría para el detalle completo. Los que **no** hay que olvidar al tocar código:
+
+| ID | Riesgo | Dónde |
+|---|---|---|
+| **DB-06** | No hay migraciones versionadas; el esquema se mantiene con SQL crudo | `schemaMigrations.ts` |
+| **PERF-01** | Todo el I/O en el proceso principal: una consulta lenta congela la UI | `index.ts` |
+| **LIC-01** | El sistema de licencias no protege | `licenseHandlers.ts` |
+
+## 10. Comandos
+
+```bash
+npm run dev            # vite + tsc --watch + electron
+npm run build          # renderer (vite) + main (tsc)
+npm run package        # build + electron-builder (NSIS)
+npm run test:run       # vitest, una pasada
+npm run db:generate    # prisma generate
+npm run db:studio      # prisma studio
 ```
 
-**Atajos de teclado:**
-- `F1-F12`: Acceso rápido a categorías favoritas
-- `+/-`: Incrementar/decrementar cantidad
-- `Enter`: Confirmar y siguiente
-- `Esc`: Cancelar
+## 11. Convenciones
 
-### 2. Venta Rápida (POS)
-
-```
-[Escanear] → [Auto-suma] → [F2: Cobrar] → [Método pago] → [Ticket]
-     ↓            ↓             ↓              ↓             ↓
-  Producto    Al carrito    Total listo    Efectivo/MP    Imprime
-   + beep     + precio                     tarjeta        (opcional)
-```
-
-**Sin escaneo:** Búsqueda por nombre con autocompletado (3 letras mínimo)
-
-### 3. Control de Stock
-
-```
-Vista tipo semáforo:
-🔴 Crítico (stock < minStock)
-🟡 Bajo (stock < minStock * 2)  
-🟢 OK (stock >= minStock * 2)
-```
-
-## Principios de UX
-
-### Menos Clics
-- Acciones principales con 1 clic
-- Atajos de teclado para todo
-- Auto-foco inteligente en inputs
-
-### Velocidad
-- Caché local de productos frecuentes
-- Pre-carga de categorías
-- Debounce en búsquedas (150ms)
-- Transiciones CSS mínimas
-
-### Claridad Visual
-- Tipografía grande para precios
-- Colores consistentes por acción
-- Iconos + texto en acciones principales
-- Modo oscuro por defecto (menos fatiga)
-
-## Seguridad
-
-- Passwords hasheados con bcrypt
-- PIN de 4 dígitos para cambio rápido de usuario
-- Sesiones con timeout configurable
-- Logs de todas las operaciones de stock
-- Backup automático cada cierre de caja
-
-## Consideraciones Técnicas
-
-### Performance
-- Índices en: barcode, categoryId, createdAt
-- Paginación en listados (50 items default)
-- Lazy loading de reportes
-
-### Offline First (Futuro)
-- SQLite como caché local
-- Sincronización cuando hay conexión
-
-### Escalabilidad
-- Preparado para multi-sucursal (futuro)
-- Separación clara de responsabilidades
+- **Rutas de DB y backups:** siempre importar de `dbPaths.ts`. Nunca recalcularlas.
+- **Esquema:** todo cambio va en `schemaMigrations.ts` **y** en `schema.prisma`, y debe ser aditivo.
+- **Errores de IPC:** los handlers devuelven `{ success, data }` o `{ success: false, error }`; no lanzan.
+- **Estado del renderer:** un store de Zustand por dominio en `src/renderer/stores/`.
+- **Migraciones legacy:** cualquier cambio de esquema debe seguir funcionando sobre una base migrada de
+  KioskoApp; `legacyMigration.ts` reusa `schemaMigrations.ts` justamente para eso.
