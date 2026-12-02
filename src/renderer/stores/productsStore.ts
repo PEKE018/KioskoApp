@@ -60,7 +60,6 @@ interface ProductsState {
   // Actions
   fetchProducts: () => Promise<void>;
   fetchCategories: () => Promise<void>;
-  getByBarcode: (barcode: string) => Promise<Product | null>;
   createProduct: (data: Partial<Product>) => Promise<Product | null>;
   updateProduct: (id: string, data: Partial<Product>) => Promise<Product | null>;
   deleteProduct: (id: string) => Promise<boolean>;
@@ -116,25 +115,6 @@ export const useProductsStore = create<ProductsState>((set) => ({
       }
     } catch (error) {
       console.error('Error fetching categories:', error);
-    }
-  },
-
-  getByBarcode: async (barcode: string) => {
-    try {
-      const result = await window.api.products.getByBarcode(barcode) as {
-        success: boolean;
-        data?: Product;
-        error?: string;
-        notFound?: boolean;
-      };
-      
-      if (result.success && result.data) {
-        return result.data;
-      }
-      return null;
-    } catch (error) {
-      console.error('Error getting product by barcode:', error);
-      return null;
     }
   },
 

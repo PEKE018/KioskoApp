@@ -1,6 +1,11 @@
 import { ipcMain } from 'electron';
 import { logger } from '../utils/logger';
 import { prisma } from '../database/init';
+import { getCurrentSession } from './authHandlers';
+
+// Nombres que el setup inicial considera "sin configurar". Deben coincidir con
+// los que usa App.tsx para decidir si muestra la pantalla de bienvenida.
+const DEFAULT_BUSINESS_NAMES = ['Mi Negocio', 'Mi Kiosko', 'Mi Kiosco'];
 
 export function registerSettingsHandlers() {
   // Obtener configuración
@@ -38,6 +43,27 @@ export function registerSettingsHandlers() {
     sessionTimeout?: number;
   }) => {
     try {
+      // [Fase 4 / SEC-01] Cambiar la configuración es sólo para ADMIN. La única
+      // excepción es el setup inicial, que corre antes del login y únicamente
+      // mientras el negocio siga con el nombre de fábrica.
+      const session = getCurrentSession();
+
+      if (session && session.role !== 'ADMIN') {
+        logger.warn('Security', `settings:update bloqueado para ${session.username}`);
+        return { success: false, error: 'No tenés permisos para cambiar la configuración' };
+      }
+
+      if (!session) {
+        const config = await prisma.appConfig.findUnique({ where: { id: 'config' } });
+        const businessName = config?.businessName?.trim();
+        const isFactoryDefault = !businessName || DEFAULT_BUSINESS_NAMES.includes(businessName);
+
+        if (!isFactoryDefault) {
+          logger.warn('Security', 'settings:update bloqueado sin sesión');
+          return { success: false, error: 'Sesión no iniciada' };
+        }
+      }
+
       const config = await prisma.appConfig.upsert({
         where: { id: 'config' },
         update: data,

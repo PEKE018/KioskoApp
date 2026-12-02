@@ -113,7 +113,7 @@ export default function POSPage() {
   } = usePOSStore();
 
   const { subtotal, total, change, itemsCount } = usePOSTotals();
-  const { searchProducts, fetchProducts, categories, fetchCategories, createProduct } = useProductsStore();
+  const { searchProducts, categories, fetchCategories, createProduct } = useProductsStore();
   const user = useAuthStore((state) => state.user);
   const navigate = useNavigate();
   
@@ -159,12 +159,13 @@ export default function POSPage() {
     setCashLoading(false);
   }, []);
 
-  // Cargar productos, categorías y estado de caja al inicio
+  // Cargar categorías y estado de caja al inicio.
+  // [Fase 3] El POS no usa el catálogo completo (escanea y busca por IPC), así
+  // que ya no se traen todos los productos con combos al abrir la pantalla.
   useEffect(() => {
-    fetchProducts();
     fetchCategories();
     loadCashRegister();
-  }, [fetchProducts, fetchCategories, loadCashRegister]);
+  }, [fetchCategories, loadCashRegister]);
 
   useEffect(() => {
     const refreshCashRegister = () => {
@@ -270,6 +271,26 @@ export default function POSPage() {
   // Atajos de teclado
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // [S-04] Si el foco está en otro campo editable (monto, búsqueda, fecha…)
+      // no interferir con los atajos globales: el usuario está escribiendo.
+      // El campo de escaneo SÍ recibe las F-keys, pero nunca los caracteres
+      // de cantidad (+/-) mientras tiene texto, porque el "-" forma parte de
+      // los códigos internos generados por el sistema (ej. ART-M5K2F3AB).
+      const target = e.target as HTMLElement | null;
+      const isEditableTarget =
+        !!target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      const isScanField = target !== null && target === scanInputRef.current;
+      const scanBufferActive = (scanInputRef.current?.value ?? '').length > 0;
+
+      // Escape se sigue manejando abajo para poder cerrar modales.
+      if (isEditableTarget && !isScanField && e.key !== 'Escape') {
+        return;
+      }
+
       // F11 - Toggle fullscreen
       if (e.key === 'F11') {
         e.preventDefault();
@@ -352,17 +373,17 @@ export default function POSPage() {
           );
         }
         // + o = para incrementar cantidad del item seleccionado
-        if ((e.key === '+' || e.key === '=') && selectedCartIndex >= 0) {
+        if ((e.key === '+' || e.key === '=') && selectedCartIndex >= 0 && !scanBufferActive) {
           e.preventDefault();
           incrementQuantity(items[selectedCartIndex].product.id);
         }
         // - para decrementar cantidad del item seleccionado
-        if (e.key === '-' && selectedCartIndex >= 0) {
+        if (e.key === '-' && selectedCartIndex >= 0 && !scanBufferActive) {
           e.preventDefault();
           decrementQuantity(items[selectedCartIndex].product.id);
         }
         // Delete o Supr para eliminar item seleccionado
-        if (e.key === 'Delete' && selectedCartIndex >= 0) {
+        if (e.key === 'Delete' && selectedCartIndex >= 0 && !scanBufferActive) {
           e.preventDefault();
           removeItem(items[selectedCartIndex].product.id);
           setSelectedCartIndex(prev => prev > 0 ? prev - 1 : -1);
@@ -455,44 +476,34 @@ export default function POSPage() {
   const handleScan = async (e: React.FormEvent) => {
     e.preventDefault();
     const query = searchQuery.trim();
-    if (!query) return;
+    if (!query || isProcessing) return;
 
-    // Primero intentar buscar por código de barras exacto
-    const barcodeResult = await window.api.products.getByBarcode(query) as {
-      success: boolean;
-      data?: Product | Product[];
-      notFound?: boolean;
-      multiple?: boolean;
-    };
+    // [S-06] Un solo servicio decide qué hacer con el código: agregar el
+    // producto, abrir el selector de duplicados o marcar "no encontrado".
+    const result = await scanBarcode(query);
 
-    if (barcodeResult.success && barcodeResult.data) {
-      // Si hay múltiples productos con el mismo código, mostrar selector
-      if (barcodeResult.multiple && Array.isArray(barcodeResult.data)) {
-        setSearchResults(barcodeResult.data);
-        setShowSearch(true);
-      } else {
-        // Producto único por código, agregar directamente
-        const product = barcodeResult.data as Product;
-        addItem(product);
-      }
+    if (result.type === 'product' || result.type === 'multiple') {
+      // [S-07] Al escanear bien se limpia el aviso anterior
+      clearNotFoundBarcode();
       setSearchQuery('');
       scanInputRef.current?.focus();
       return;
     }
 
-    // Si no se encontró por código, buscar por nombre
+    // Si el código no corresponde a un producto, buscar por nombre
     const nameResults = await searchProducts(query);
+
     if (nameResults.length > 0) {
-      // Mostrar resultados en el modal de búsqueda
+      // El código era en realidad un nombre: no dejar el aviso de no encontrado
+      clearNotFoundBarcode();
       setSearchResults(nameResults);
       setShowSearch(true);
-      // No limpiar searchQuery para que el usuario vea qué buscó
-    } else {
-      // No se encontró nada
-      await scanBarcode(query); // Esto mostrará el error y opción de agregar
-      setSearchQuery('');
-      scanInputRef.current?.focus();
+      return;
     }
+
+    // No se encontró nada: el aviso y la opción de agregar ya los mostró el store
+    setSearchQuery('');
+    scanInputRef.current?.focus();
   };
 
   // Buscar productos
@@ -734,6 +745,10 @@ export default function POSPage() {
                     <span>Eliminar item</span>
                     <kbd className="px-2 py-1 bg-app-card border border-app-border rounded text-sm font-mono">Supr</kbd>
                   </div>
+                  <p className="text-xs text-app-muted px-3">
+                    +, - y Supr se desactivan mientras el campo de escaneo tiene texto, para no cortar
+                    los códigos internos.
+                  </p>
                 </div>
               </div>
               

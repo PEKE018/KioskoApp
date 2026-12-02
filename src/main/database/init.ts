@@ -8,6 +8,7 @@ import { logger } from '../utils/logger';
 import { getProductionDbPath, isDevMode, getBackupDir, getDocumentsBackupDir } from './dbPaths';
 import { createTables, tablesExist, runAdditiveMigrations } from './schemaMigrations';
 import { attemptLegacyMigration } from './legacyMigration';
+import { inspectBackup, describeInspection } from './backupValidation';
 
 // Generar contraseña segura para primer inicio
 function generateSecurePassword(): string {
@@ -54,145 +55,40 @@ let legacyMigrationFailureLegacyPath: string | undefined;
 // legacyMigration.ts pueda reusar exactamente el mismo código al migrar una
 // DB legacy (en vez de tener dos implementaciones distintas del esquema).
 
-/**
- * Verificar si la BD actual está vacía/con datos de ejemplo
- * pero hay backups con datos reales disponibles
- * 
- * NOTA: Función DESHABILITADA temporalmente (v1.0.14)
- * Problema: Al restaurar backups viejos, no tienen las columnas nuevas
- * y causa errores. La restauración debe ser manual desde Configuración.
- */
-async function checkForEmptyDatabaseWithBackups(): Promise<void> {
-  // DESHABILITADO: Esta funcionalidad causa problemas al restaurar
-  // backups de versiones anteriores que no tienen las columnas nuevas
-  logger.debug('Database', 'Verificación automática de backups deshabilitada');
-  return;
-  
-  try {
-    // Contar productos en la BD actual
-    const productCount = await prisma.product.count();
-    
-    // Si hay más de 50 productos, probablemente tiene datos reales
-    if (productCount > 50) {
-      logger.info('Database', `Base de datos con ${productCount} productos - datos válidos`);
-      return;
-    }
-    
-    // Contar ventas - si hay ventas, hay datos reales
-    const salesCount = await prisma.sale.count();
-    if (salesCount > 0) {
-      logger.info('Database', `Base de datos con ${salesCount} ventas - datos válidos`);
-      return;
-    }
-    
-    // La BD parece vacía o solo tiene datos de ejemplo
-    // Buscar backups que puedan tener datos reales
-    const backupDir = getBackupDir();
-    
-    const documentsBackupDir = getDocumentsBackupDir();
-    
-    let backupsFound: Array<{ path: string; size: number; mtime: Date; name: string }> = [];
-    
-    // Buscar backups en todas las ubicaciones
-    for (const dir of [backupDir, documentsBackupDir]) {
-      if (fs.existsSync(dir)) {
-        const files = fs.readdirSync(dir);
-        for (const file of files) {
-          if (file.endsWith('.db') && !file.includes('SAFETY')) {
-            const filePath = path.join(dir, file);
-            try {
-              const stats = fs.statSync(filePath);
-              // Solo considerar backups más grandes que 100KB (tienen datos reales)
-              if (stats.size > 100 * 1024) {
-                backupsFound.push({
-                  path: filePath,
-                  size: stats.size,
-                  mtime: stats.mtime,
-                  name: file
-                });
-              }
-            } catch {
-              // Ignorar archivos que no se pueden leer
-            }
-          }
-        }
-      }
-    }
-    
-    if (backupsFound.length === 0) {
-      logger.info('Database', 'No se encontraron backups con datos significativos');
-      return;
-    }
-    
-    // Ordenar por tamaño (el más grande probablemente tiene más datos)
-    backupsFound.sort((a, b) => b.size - a.size);
-    const bestBackup = backupsFound[0];
-    
-    logger.warn('Database', `BD actual tiene solo ${productCount} productos y 0 ventas`);
-    logger.warn('Database', `Backup disponible: ${bestBackup.name} (${(bestBackup.size / 1024).toFixed(0)} KB)`);
-    
-    // Solo mostrar diálogo en producción
-    if (!isDev) {
-      try {
-        const dialogResult = await dialog.showMessageBox({
-          type: 'warning',
-          title: 'Base de datos vacía detectada',
-          message: 'Se detectó que la base de datos actual está vacía o tiene pocos datos.',
-          detail: `Productos actuales: ${productCount}\nVentas actuales: ${salesCount}\n\n` +
-                  `Se encontró un backup que parece tener más datos:\n` +
-                  `${bestBackup.name}\n` +
-                  `Tamaño: ${(bestBackup.size / 1024).toFixed(0)} KB\n` +
-                  `Fecha: ${bestBackup.mtime.toLocaleString()}\n\n` +
-                  '¿Desea restaurar este backup?',
-          buttons: ['Restaurar backup', 'Continuar sin restaurar'],
-          defaultId: 0,
-          cancelId: 1,
-        });
-        
-        if (dialogResult.response === 0) {
-          // Hacer backup de la BD actual por si acaso
-          const safetyBackupPath = path.join(backupDir, `BEFORE-RESTORE-${Date.now()}.db`);
-          if (!fs.existsSync(backupDir)) {
-            fs.mkdirSync(backupDir, { recursive: true });
-          }
-          fs.copyFileSync(dbPath, safetyBackupPath);
-          
-          // Desconectar Prisma antes de reemplazar
-          await prisma.$disconnect();
-          
-          // Restaurar el backup
-          fs.copyFileSync(bestBackup.path, dbPath);
-          
-          // Reconectar
-          await prisma.$connect();
-          
-          logger.info('Database', `Backup restaurado: ${bestBackup.name}`);
-          
-          dialog.showMessageBox({
-            type: 'info',
-            title: 'Backup restaurado',
-            message: 'El backup se restauró correctamente.',
-            detail: 'La aplicación usará los datos del backup. Por favor reinicie la aplicación.',
-          });
-          
-          // Forzar reinicio para cargar los nuevos datos
-          app.relaunch();
-          app.exit(0);
-        }
-      } catch (dialogError) {
-        logger.error('Database', 'Error al mostrar diálogo de restauración', dialogError);
-      }
-    }
-  } catch (error) {
-    logger.error('Database', 'Error al verificar BD vacía', error);
-  }
-}
+// [H-02] Se eliminó la función checkForEmptyDatabaseWithBackups(): detectaba
+// una BD vacía y ofrecía restaurar el backup más grande automáticamente.
+// Se había deshabilitado en v1.0.14 porque restauraba backups de versiones
+// viejas sin las columnas nuevas y dejaba la app inutilizable.
+//
+// Se borra el código (era inalcanzable detrás de un return; temprano) en vez
+// de conservarlo: la detección de BD vacía vuelve como parte del plan de
+// integridad de la Fase 2, validando el esquema del backup antes de
+// reemplazar nada. Mientras tanto, restaurar es una acción manual y
+// explícita desde Configuración (backupHandlers.restoreBackup).
 
 /**
  * Detectar posible pérdida de datos verificando si hay backups existentes
  * Si la BD no existe pero hay backups, es probable que se haya perdido
  */
 async function checkForPossibleDataLoss(): Promise<boolean> {
+  // Nunca ofrecer restaurar un backup si la base actual existe y tiene
+  // contenido: reemplazarla descartaría los productos/ventas cargados después
+  // de ese backup. Sólo aplica cuando la base desapareció (o quedó en 0 bytes).
+  let liveDbHasContent = false;
+  try {
+    liveDbHasContent = fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0;
+  } catch {
+    liveDbHasContent = fs.existsSync(dbPath);
+  }
+
+  if (liveDbHasContent) {
+    logger.info(
+      'Database',
+      'La base de datos existe; no se ofrece restaurar backups automáticamente'
+    );
+    return false;
+  }
+
   const backupDir = getBackupDir();
   
   const documentsBackupDir = getDocumentsBackupDir();
@@ -235,10 +131,55 @@ async function checkForPossibleDataLoss(): Promise<boolean> {
     backupInfos.slice(0, 5).forEach((info, i) => {
       logger.warn('Database', `  ${i + 1}. ${info.name} (${info.mtime.toLocaleString()})`);
     });
+
+    // [Fase 2] Validar los backups antes de ofrecer restaurarlos: uno dañado
+    // o de una versión vieja (sin las tablas actuales) dejaría la app
+    // inutilizable después de reiniciar. Se usa el más reciente que pase
+    // integridad + verificación de esquema.
+    const validBackups: typeof backupInfos = [];
+    for (const candidate of backupInfos) {
+      const inspection = await inspectBackup(candidate.path);
+      if (inspection.ok) {
+        validBackups.push(candidate);
+        break;
+      }
+      logger.warn(
+        'Database',
+        `Backup descartado para restauración automática: ${candidate.name} — ${describeInspection(inspection)}`
+      );
+    }
+
+    const mostRecentBackup = validBackups[0];
+
+    if (!mostRecentBackup) {
+      logger.error(
+        'Database',
+        'Se encontraron backups pero ninguno es válido para restaurar automáticamente'
+      );
+
+      if (!isDev) {
+        try {
+          await dialog.showMessageBox({
+            type: 'error',
+            title: 'Backups no válidos',
+            message: 'Se encontraron backups, pero ninguno es válido para esta versión.',
+            detail:
+              'No se restauró ninguno automáticamente para no dejar la aplicación ' +
+              'inutilizable. La aplicación continuará con una base de datos nueva y vacía.\n\n' +
+              'Si necesita recuperar datos, contacte a soporte con los archivos de backup.',
+            buttons: ['Entendido'],
+            defaultId: 0,
+          });
+        } catch (dialogError) {
+          logger.error('Database', 'Error al mostrar diálogo de backups inválidos', dialogError);
+        }
+      }
+
+      return true;
+    }
     
     // Mostrar diálogo de alerta al usuario (solo en producción)
     if (!isDev) {
-      const mostRecentBackup = backupInfos[0];
       
       try {
         const dialogResult = await dialog.showMessageBox({
@@ -246,7 +187,7 @@ async function checkForPossibleDataLoss(): Promise<boolean> {
           title: '¡Atención! - Posible pérdida de datos',
           message: 'Se detectó que puede haber ocurrido una pérdida de datos.',
           detail: `No se encontró la base de datos principal, pero sí se encontraron ${backupsFound.length} backup(s).\n\n` +
-                  `El backup más reciente es:\n${mostRecentBackup.name}\n` +
+                  `El backup más reciente verificado es:\n${mostRecentBackup.name}\n` +
                   `Fecha: ${mostRecentBackup.mtime.toLocaleString()}\n\n` +
                   '¿Desea restaurar el backup más reciente automáticamente?\n\n' +
                   'Si elige "No", se creará una base de datos vacía.',
@@ -256,8 +197,10 @@ async function checkForPossibleDataLoss(): Promise<boolean> {
         });
         
         if (dialogResult.response === 0) {
-          // Restaurar el backup más reciente
+          // Restaurar el backup validado (sin WAL/SHM viejos)
           try {
+            fs.rmSync(dbPath + '-wal', { force: true });
+            fs.rmSync(dbPath + '-shm', { force: true });
             fs.copyFileSync(mostRecentBackup.path, dbPath);
             logger.info('Database', `Backup restaurado automáticamente: ${mostRecentBackup.name}`);
             
@@ -338,8 +281,14 @@ export async function initDatabase(): Promise<void> {
         // Si la BD es muy pequeña (menos de 50KB), podría estar vacía/corrupta
         // Una BD con productos reales suele ser > 100KB
         if (stats.size < 50 * 1024) {
-          logger.warn('Database', 'La base de datos parece muy pequeña, verificando backups...');
-          await checkForPossibleDataLoss();
+          // Sólo se avisa: nunca se restaura un backup sobre una base que ya
+          // existe, porque se perderían los datos cargados después del backup.
+          // La restauración sigue siendo una acción manual desde Configuración.
+          logger.warn(
+            'Database',
+            'La base de datos parece muy pequeña; no se restaura ningún backup automáticamente. ' +
+              'Revisar desde Configuración si faltan datos.'
+          );
         }
       } catch (statError) {
         logger.error('Database', 'Error al verificar tamaño de BD', statError);
@@ -371,9 +320,6 @@ export async function initDatabase(): Promise<void> {
     // FIN MIGRACIONES - ahora podemos usar Prisma normalmente
     // =====================================================
     
-    // VERIFICACIÓN: Detectar BD vacía con backups disponibles
-    // Esto captura casos donde la BD existe pero perdió sus datos
-    await checkForEmptyDatabaseWithBackups();
 
     // Crear usuario admin por defecto si no existe
     const adminExists = await prisma.user.findFirst({

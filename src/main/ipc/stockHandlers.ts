@@ -11,9 +11,12 @@ export function setCurrentUser(userId: string | null): void {
 
 export function registerStockHandlers(ipcMain: IpcMain): void {
   // Agregar stock (entrada de mercadería)
-  ipcMain.handle('stock:add', async (_, productId: string, quantity: number, reason: string, userId?: string) => {
+  ipcMain.handle('stock:add', async (_, productId: string, quantity: number, reason: string, _userId?: string) => {
     try {
-      const effectiveUserId = userId || currentUserId;
+      // [Fase 4 / SEC-01] El usuario se toma de la sesión del proceso principal.
+      // Antes el renderer podía mandar cualquier `userId` y firmar el movimiento
+      // a nombre de otro usuario.
+      const effectiveUserId = currentUserId;
       if (!effectiveUserId) {
         return { success: false, error: 'Usuario no autenticado' };
       }
@@ -64,9 +67,9 @@ export function registerStockHandlers(ipcMain: IpcMain): void {
   });
 
   // Quitar stock manualmente
-  ipcMain.handle('stock:remove', async (_, productId: string, quantity: number, reason: string, userId?: string) => {
+  ipcMain.handle('stock:remove', async (_, productId: string, quantity: number, reason: string, _userId?: string) => {
     try {
-      const effectiveUserId = userId || currentUserId;
+      const effectiveUserId = currentUserId;
       if (!effectiveUserId) {
         return { success: false, error: 'Usuario no autenticado' };
       }
@@ -122,9 +125,9 @@ export function registerStockHandlers(ipcMain: IpcMain): void {
   });
 
   // Ajustar stock (para correcciones de inventario)
-  ipcMain.handle('stock:adjust', async (_, productId: string, newQuantity: number, reason: string, userId?: string) => {
+  ipcMain.handle('stock:adjust', async (_, productId: string, newQuantity: number, reason: string, _userId?: string) => {
     try {
-      const effectiveUserId = userId || currentUserId;
+      const effectiveUserId = currentUserId;
       if (!effectiveUserId) {
         return { success: false, error: 'Usuario no autenticado' };
       }

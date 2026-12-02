@@ -24,10 +24,43 @@ interface CreateSaleData {
   mixedPaymentAmount2?: number;
 }
 
+// Error de validación de la venta: el mensaje es seguro para mostrar al cajero.
+class SaleValidationError extends Error {}
+
+// Monto que la venta realmente suma/resta del efectivo de la caja.
+function getCashRegisterIncrement(sale: {
+  paymentMethod: string;
+  total: number;
+  mixedPaymentMethod1?: string | null;
+  mixedPaymentAmount1?: number | null;
+  mixedPaymentMethod2?: string | null;
+  mixedPaymentAmount2?: number | null;
+}): number {
+  if (sale.paymentMethod === 'CASH') {
+    return sale.total;
+  }
+  if (sale.paymentMethod === 'MIXED') {
+    let amount = 0;
+    if (sale.mixedPaymentMethod1 === 'CASH') {
+      amount += sale.mixedPaymentAmount1 || 0;
+    }
+    if (sale.mixedPaymentMethod2 === 'CASH') {
+      amount += sale.mixedPaymentAmount2 || 0;
+    }
+    return amount;
+  }
+  return 0;
+}
+
 export function registerSaleHandlers(ipcMain: IpcMain): void {
   // Crear venta (punto de venta)
   ipcMain.handle('sales:create', async (_, data: CreateSaleData) => {
     try {
+      // [S-02] Una venta sin items no es válida
+      if (!Array.isArray(data.items) || data.items.length === 0) {
+        return { success: false, error: 'La venta no tiene productos' };
+      }
+
       // Calcular totales
       const subtotal = data.items.reduce(
         (sum, item) => sum + item.quantity * item.unitPrice,
@@ -40,6 +73,26 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
 
       // Transacción: crear venta + descontar stock
       const result = await prisma.$transaction(async (tx) => {
+        // [S-08] La venta sólo puede sumar a la caja del turno que la realizó:
+        // no se acepta una caja cerrada ni la de otro usuario. Si el POS no
+        // manda caja, se usa la caja abierta del propio turno.
+        let cashRegisterId = data.cashRegisterId;
+
+        if (cashRegisterId) {
+          const cashRegister = await tx.cashRegister.findUnique({
+            where: { id: cashRegisterId },
+          });
+
+          if (!cashRegister || cashRegister.status !== 'OPEN' || cashRegister.userId !== data.userId) {
+            throw new SaleValidationError('La caja de este turno no está abierta');
+          }
+        } else {
+          const ownOpenRegister = await tx.cashRegister.findFirst({
+            where: { status: 'OPEN', userId: data.userId },
+          });
+          cashRegisterId = ownOpenRegister?.id;
+        }
+
         // 1. Crear la venta
         const sale = await tx.sale.create({
           data: {
@@ -50,7 +103,7 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
             amountPaid: data.amountPaid,
             change: change > 0 ? change : 0,
             userId: data.userId,
-            cashRegisterId: data.cashRegisterId,
+            cashRegisterId,
             customerId: data.customerId, // Para ventas fiadas
             // Pago mixto
             mixedPaymentMethod1: data.mixedPaymentMethod1,
@@ -87,7 +140,15 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
           });
 
           if (!product) {
-            throw new Error(`Producto no encontrado: ${item.productId}`);
+            throw new SaleValidationError(`Producto no encontrado: ${item.productId}`);
+          }
+
+          // [S-02] Validar cantidad y precio antes de tocar el stock
+          if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+            throw new SaleValidationError(`Cantidad inválida para "${product.name}"`);
+          }
+          if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
+            throw new SaleValidationError(`Precio inválido para "${product.name}"`);
           }
 
           // Si es un combo, descontar stock de los componentes
@@ -95,6 +156,14 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
             for (const comboComp of product.comboComponents) {
               const componentProduct = comboComp.component;
               const quantityToDeduct = comboComp.quantity * item.quantity;
+
+              // [S-02] No permitir stock negativo del componente
+              if (componentProduct.stock < quantityToDeduct) {
+                throw new SaleValidationError(
+                  `Stock insuficiente de "${componentProduct.name}" para el combo "${product.name}" (disponible: ${componentProduct.stock}, requerido: ${quantityToDeduct})`
+                );
+              }
+
               const newStock = componentProduct.stock - quantityToDeduct;
 
               // Actualizar stock del componente
@@ -118,6 +187,13 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
               });
             }
           } else {
+            // [S-02] No permitir stock negativo
+            if (product.stock < item.quantity) {
+              throw new SaleValidationError(
+                `Stock insuficiente de "${product.name}" (disponible: ${product.stock}, solicitado: ${item.quantity})`
+              );
+            }
+
             // Producto simple: descontar stock normal
             const newStock = product.stock - item.quantity;
 
@@ -144,24 +220,18 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
         }
 
         // 3. Actualizar total de ventas en caja con el monto que realmente entra en caja
-        let cashRegisterIncrement = 0;
+        const cashRegisterIncrement = getCashRegisterIncrement({
+          paymentMethod: data.paymentMethod,
+          total,
+          mixedPaymentMethod1: data.mixedPaymentMethod1,
+          mixedPaymentAmount1: data.mixedPaymentAmount1,
+          mixedPaymentMethod2: data.mixedPaymentMethod2,
+          mixedPaymentAmount2: data.mixedPaymentAmount2,
+        });
 
-        if (data.paymentMethod === 'CASH') {
-          cashRegisterIncrement = total;
-        }
-
-        if (data.paymentMethod === 'MIXED') {
-          if (data.mixedPaymentMethod1 === 'CASH') {
-            cashRegisterIncrement += data.mixedPaymentAmount1 || 0;
-          }
-          if (data.mixedPaymentMethod2 === 'CASH') {
-            cashRegisterIncrement += data.mixedPaymentAmount2 || 0;
-          }
-        }
-
-        if (data.cashRegisterId && cashRegisterIncrement > 0) {
+        if (cashRegisterId && cashRegisterIncrement > 0) {
           await tx.cashRegister.update({
-            where: { id: data.cashRegisterId },
+            where: { id: cashRegisterId },
             data: {
               salesTotal: { increment: cashRegisterIncrement },
             },
@@ -179,11 +249,14 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
         }
 
         return sale;
-      });
+      }, { timeout: 20000 });
 
       return { success: true, data: result };
     } catch (error) {
       logger.error('Sale', 'Error creating sale', error);
+      if (error instanceof SaleValidationError) {
+        return { success: false, error: error.message };
+      }
       return { success: false, error: 'Error al procesar la venta' };
     }
   });
@@ -282,32 +355,80 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
           throw new Error('La venta ya está cancelada');
         }
 
-        // Restaurar stock de cada producto
+        // Restaurar stock de cada producto (o de sus componentes si es un combo)
         for (const item of sale.items) {
           const product = await tx.product.findUnique({
             where: { id: item.productId },
+            include: {
+              comboComponents: { include: { component: true } },
+            },
           });
 
-          if (product) {
-            const newStock = product.stock + item.quantity;
+          if (!product) continue;
 
-            await tx.product.update({
-              where: { id: item.productId },
-              data: { stock: newStock },
-            });
+          // [S-03] Un combo no tiene stock propio: lo que se descontó fue
+          // el stock de sus componentes, así que eso es lo que se restaura.
+          if (product.isCombo && product.comboComponents.length > 0) {
+            for (const comboComp of product.comboComponents) {
+              const componentProduct = comboComp.component;
+              const quantityToRestore = comboComp.quantity * item.quantity;
+              const newStock = componentProduct.stock + quantityToRestore;
 
-            await tx.stockMovement.create({
-              data: {
-                type: 'RETURN',
-                quantity: item.quantity,
-                reason: `Cancelación venta #${sale.id.slice(0, 8)}: ${reason}`,
-                stockBefore: product.stock,
-                stockAfter: newStock,
-                productId: item.productId,
-                userId: sale.userId,
-              },
-            });
+              await tx.product.update({
+                where: { id: componentProduct.id },
+                data: { stock: newStock },
+              });
+
+              await tx.stockMovement.create({
+                data: {
+                  type: 'RETURN',
+                  quantity: quantityToRestore,
+                  reason: `Cancelación venta combo "${product.name}" #${sale.id.slice(0, 8)}: ${reason}`,
+                  stockBefore: componentProduct.stock,
+                  stockAfter: newStock,
+                  productId: componentProduct.id,
+                  userId: sale.userId,
+                },
+              });
+            }
+            continue;
           }
+
+          const newStock = product.stock + item.quantity;
+
+          await tx.product.update({
+            where: { id: item.productId },
+            data: { stock: newStock },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              type: 'RETURN',
+              quantity: item.quantity,
+              reason: `Cancelación venta #${sale.id.slice(0, 8)}: ${reason}`,
+              stockBefore: product.stock,
+              stockAfter: newStock,
+              productId: item.productId,
+              userId: sale.userId,
+            },
+          });
+        }
+
+        // [S-03] Revertir el efectivo que la venta había sumado a la caja.
+        const cashRefund = getCashRegisterIncrement(sale);
+        if (sale.cashRegisterId && cashRefund > 0) {
+          await tx.cashRegister.update({
+            where: { id: sale.cashRegisterId },
+            data: { salesTotal: { decrement: cashRefund } },
+          });
+        }
+
+        // [S-03] Revertir la deuda del cliente si la venta fue fiada.
+        if (sale.paymentMethod === 'FIADO' && sale.customerId) {
+          await tx.customer.update({
+            where: { id: sale.customerId },
+            data: { balance: { decrement: sale.total } },
+          });
         }
 
         // Marcar venta como cancelada
@@ -320,7 +441,7 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
         });
 
         return updatedSale;
-      });
+      }, { timeout: 20000 });
 
       return { success: true, data: result };
     } catch (error) {

@@ -265,10 +265,10 @@ declare global {
         download: () => Promise<unknown>;
         install: () => Promise<unknown>;
         getCurrentVersion: () => Promise<unknown>;
-          onUpdateAvailable: (callback: (info: unknown) => void) => (() => void) | void;
-          onDownloadProgress: (callback: (progress: unknown) => void) => (() => void) | void;
-          onUpdateDownloaded: (callback: (info: unknown) => void) => (() => void) | void;
-          onUpdateError: (callback: (error: unknown) => void) => (() => void) | void;
+          onUpdateAvailable: (callback: (info: unknown) => void) => () => void;
+          onDownloadProgress: (callback: (progress: unknown) => void) => () => void;
+          onUpdateDownloaded: (callback: (info: unknown) => void) => () => void;
+          onUpdateError: (callback: (error: unknown) => void) => () => void;
       };
     };
   }

@@ -5,7 +5,8 @@ import { registerProductHandlers } from './ipc/productHandlers';
 import { registerCategoryHandlers } from './ipc/categoryHandlers';
 import { registerSaleHandlers } from './ipc/saleHandlers';
 import { registerStockHandlers } from './ipc/stockHandlers';
-import { registerAuthHandlers } from './ipc/authHandlers';
+import { registerAuthHandlers, getCurrentSession } from './ipc/authHandlers';
+import { installIpcGuards } from './ipc/ipcGuards';
 import { registerSettingsHandlers } from './ipc/settingsHandlers';
 import { registerCustomerHandlers } from './ipc/customerHandlers';
 import { registerBackupHandlers, createAutoBackup } from './ipc/backupHandlers';
@@ -53,28 +54,22 @@ let mainWindow: BrowserWindow | null = null;
 const isDev = process.env.NODE_ENV === 'development';
 
 // Obtener la ruta del icono
+// [H-05] Una sola ruta por entorno: build/ en desarrollo y resources/ en
+// producción (electron-builder lo copia ahí vía extraResources en package.json).
+// Antes se probaban 3 ubicaciones en cada arranque.
 function getIconPath(): string | undefined {
   try {
-    let iconPath: string;
-    if (isDev) {
-      iconPath = path.join(__dirname, '../../build/icon.ico');
-    } else {
-      // En producción, probar varias ubicaciones
-      const possiblePaths = [
-        path.join(process.resourcesPath, 'icon.ico'),
-        path.join(__dirname, '../icon.ico'),
-        path.join(app.getAppPath(), 'icon.ico'),
-      ];
-      iconPath = possiblePaths.find(p => fs.existsSync(p)) || possiblePaths[0];
-    }
-    
+    const iconPath = isDev
+      ? path.join(__dirname, '../../build/icon.ico')
+      : path.join(process.resourcesPath, 'icon.ico');
+
     if (fs.existsSync(iconPath)) {
       logger.debug('App', `Icono encontrado en: ${iconPath}`);
       return iconPath;
-    } else {
-      logger.warn('App', `Icono no encontrado en: ${iconPath}`);
-      return undefined;
     }
+
+    logger.warn('App', `Icono no encontrado en: ${iconPath}`);
+    return undefined;
   } catch (e) {
     logger.error('App', 'Error obteniendo ruta de icono', e);
     return undefined;
@@ -118,6 +113,10 @@ async function createWindow() {
       mainWindow?.maximize();
     }
   });
+
+  // [Fase 4 / SEC-01] Instalar el control de sesión/rol ANTES de registrar los
+  // handlers: envuelve ipcMain.handle y aplica la política a todos los canales.
+  installIpcGuards(ipcMain, getCurrentSession);
 
   // Registrar todos los handlers IPC
   registerProductHandlers(ipcMain);

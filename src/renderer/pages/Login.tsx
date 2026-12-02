@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../stores/authStore';
 import { FiUser, FiLock, FiAlertCircle } from 'react-icons/fi';
 
@@ -10,7 +9,6 @@ interface InitialCredentials {
 }
 
 export default function LoginPage() {
-  const { t } = useTranslation();
   const [mode, setMode] = useState<'credentials' | 'pin'>('credentials');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -110,7 +108,7 @@ export default function LoginPage() {
         {/* Logo */}
         <div className="text-center mb-8">
           <h1 className="text-4xl font-bold text-primary-400 mb-2">🏪 StockPOS</h1>
-          <p className="text-app-muted">{t('login.title')}</p>
+          <p className="text-app-muted">Sistema de gestión de ventas</p>
         </div>
 
         {/* Tabs */}
@@ -123,7 +121,7 @@ export default function LoginPage() {
                 : 'text-app-muted hover:text-app-text'
             }`}
           >
-            {t('login.credentials')}
+            Usuario
           </button>
           <button
             onClick={() => setMode('pin')}
@@ -133,7 +131,7 @@ export default function LoginPage() {
                 : 'text-app-muted hover:text-app-text'
             }`}
           >
-            {t('login.pin')}
+            PIN Rápido
           </button>
         </div>
 
@@ -150,7 +148,7 @@ export default function LoginPage() {
           <form onSubmit={handleCredentialsSubmit} className="card space-y-4">
             <div>
               <label className="block text-sm font-medium text-app-muted mb-1">
-                {t('login.username')}
+                Usuario
               </label>
               <div className="relative">
                 <FiUser className="absolute left-3 top-1/2 -translate-y-1/2 text-app-muted" />
@@ -160,7 +158,7 @@ export default function LoginPage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="input pl-10"
-                  placeholder={t('login.usernamePlaceholder')}
+                  placeholder="Ingrese su usuario"
                   autoComplete="username"
                 />
               </div>
@@ -168,7 +166,7 @@ export default function LoginPage() {
 
             <div>
               <label className="block text-sm font-medium text-app-muted mb-1">
-                {t('login.password')}
+                Contraseña
               </label>
               <div className="relative">
                 <FiLock className="absolute left-3 top-1/2 -translate-y-1/2 text-app-muted" />
@@ -177,7 +175,7 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="input pl-10"
-                  placeholder={t('login.passwordPlaceholder')}
+                  placeholder="Ingrese su contraseña"
                   autoComplete="current-password"
                 />
               </div>
@@ -188,7 +186,7 @@ export default function LoginPage() {
               disabled={isLoading || !username || !password}
               className="btn-primary w-full py-3"
             >
-              {isLoading ? t('login.loading') : t('login.submit')}
+              {isLoading ? 'Ingresando...' : 'Ingresar'}
             </button>
           </form>
         )}
@@ -197,7 +195,7 @@ export default function LoginPage() {
         {mode === 'pin' && (
           <div className="card">
             <div className="text-center mb-6">
-              <p className="text-app-muted mb-4">{t('login.pinPrompt')}</p>
+              <p className="text-app-muted mb-4">Ingrese su PIN de 4 dígitos</p>
               
               {/* Display de PIN */}
               <div className="flex justify-center gap-3 mb-2">
@@ -256,7 +254,7 @@ export default function LoginPage() {
         {/* Footer - Solo mostrar si hay credenciales iniciales */}
         {initialCredentials && (
           <p className="text-center text-app-muted text-sm mt-6">
-            {t('login.defaultCredentials')}: <code className="text-primary-400">{initialCredentials.username}</code> / <code className="text-primary-400">{initialCredentials.password}</code>
+            Usuario por defecto: <code className="text-primary-400">{initialCredentials.username}</code> / <code className="text-primary-400">{initialCredentials.password}</code>
           </p>
         )}
       </div>

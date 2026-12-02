@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/authStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { usePosUIStore } from '../../stores/posUIStore';
@@ -22,7 +21,6 @@ import {
 } from 'react-icons/fi';
 
 export default function Layout() {
-  const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const navigate = useNavigate();
@@ -47,19 +45,19 @@ export default function Layout() {
 
   // Items accesibles para todos (cajeros y admin)
   const cashierItems = [
-    { to: '/pos', icon: FiShoppingCart, label: t('nav.sales'), shortcut: 'F1' },
-    { to: '/customers', icon: FiUserCheck, label: t('nav.customers'), shortcut: 'F2' },
-    { to: '/cash', icon: FiDollarSign, label: t('nav.cashRegister'), shortcut: 'F3' },
+    { to: '/pos', icon: FiShoppingCart, label: 'Ventas', shortcut: 'F1' },
+    { to: '/customers', icon: FiUserCheck, label: 'Clientes', shortcut: 'F2' },
+    { to: '/cash', icon: FiDollarSign, label: 'Caja', shortcut: 'F3' },
   ];
 
   // Items solo para administradores
   const adminItems = [
-    { to: '/products', icon: FiPackage, label: t('nav.products'), shortcut: 'F4' },
-    { to: '/categories', icon: FiGrid, label: t('nav.categories'), shortcut: 'F5' },
-    { to: '/stock', icon: FiBox, label: t('nav.stock'), shortcut: 'F6' },
-    { to: '/reports', icon: FiBarChart2, label: t('nav.reports'), shortcut: 'F7' },
-    { to: '/users', icon: FiUsers, label: t('nav.users'), shortcut: 'F8' },
-    { to: '/settings', icon: FiSettings, label: t('nav.settings'), shortcut: 'F9' },
+    { to: '/products', icon: FiPackage, label: 'Productos', shortcut: 'F4' },
+    { to: '/categories', icon: FiGrid, label: 'Categorías', shortcut: 'F5' },
+    { to: '/stock', icon: FiBox, label: 'Stock', shortcut: 'F6' },
+    { to: '/reports', icon: FiBarChart2, label: 'Reportes', shortcut: 'F7' },
+    { to: '/users', icon: FiUsers, label: 'Usuarios', shortcut: 'F8' },
+    { to: '/settings', icon: FiSettings, label: 'Config', shortcut: 'F9' },
   ];
 
   const isCashier = user?.role === 'CASHIER';
@@ -106,7 +104,7 @@ export default function Layout() {
             <>
               <div className="border-t border-app-border my-3" />
               <p className="text-xs text-app-muted px-4 py-2 uppercase tracking-wider">
-                {t('nav.administration')}
+                Administración
               </p>
               {adminItems.map((item) => (
                 <NavLink
@@ -136,7 +134,7 @@ export default function Layout() {
             <div className="flex-1 min-w-0">
               <p className="font-medium truncate">{user?.name}</p>
               <p className="text-xs text-app-muted">
-                {user?.role === 'ADMIN' ? t('roles.admin') : t('roles.cashier')}
+                {user?.role === 'ADMIN' ? 'Administrador' : 'Cajero'}
               </p>
             </div>
           </div>
@@ -172,7 +170,7 @@ export default function Layout() {
             className="nav-link w-full mt-2 text-stock-critical hover:text-red-400 hover:bg-red-500/10"
           >
             <FiLogOut size={20} />
-            <span>{t('nav.logout')}</span>
+            <span>Cerrar sesión</span>
           </button>
         </div>
       </aside>

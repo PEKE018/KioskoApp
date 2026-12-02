@@ -7,6 +7,7 @@ import { autoUpdater } from 'electron-updater';
 import { BrowserWindow, ipcMain, app } from 'electron';
 import { logger } from '../utils/logger';
 import { getProductionDbPath, getBackupDir, getDocumentsBackupDir } from '../database/dbPaths';
+import { createBackup } from '../ipc/backupHandlers';
 import fs from 'fs';
 import path from 'path';
 
@@ -203,20 +204,12 @@ async function createPreUpdateBackup(newVersion: string): Promise<{ success: boo
     const backupName = `PRE-UPDATE-to-${newVersion}-${dateStr}.db`;
     const backupPath = path.join(backupDir, backupName);
     
-    // Copiar archivo de base de datos
-    fs.copyFileSync(dbPath, backupPath);
-    
-    // También copiar archivos WAL y SHM si existen (para integridad)
-    const walPath = dbPath + '-wal';
-    const shmPath = dbPath + '-shm';
-    
-    if (fs.existsSync(walPath)) {
-      fs.copyFileSync(walPath, backupPath + '-wal');
+    // [S-05] Copia consistente vía VACUUM INTO (no copiar el .db en caliente)
+    const backupResult = await createBackup(backupPath);
+    if (!backupResult.success) {
+      return backupResult;
     }
-    if (fs.existsSync(shmPath)) {
-      fs.copyFileSync(shmPath, backupPath + '-shm');
-    }
-    
+
     // También crear una copia en Documentos del usuario como respaldo adicional
     try {
       const documentsBackupDir = getDocumentsBackupDir();
@@ -224,7 +217,7 @@ async function createPreUpdateBackup(newVersion: string): Promise<{ success: boo
         fs.mkdirSync(documentsBackupDir, { recursive: true });
       }
       const documentsBackupPath = path.join(documentsBackupDir, backupName);
-      fs.copyFileSync(dbPath, documentsBackupPath);
+      await createBackup(documentsBackupPath);
       logger.info('Updater', `Backup adicional en Documentos: ${documentsBackupPath}`);
     } catch (docError) {
       logger.warn('Updater', 'No se pudo crear backup en Documentos', docError);

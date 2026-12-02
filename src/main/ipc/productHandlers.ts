@@ -1,35 +1,9 @@
 import { IpcMain } from 'electron';
 import { logger } from '../utils/logger';
 import { prisma } from '../database/init';
-
-// === Generador de códigos internos ===
-const CATEGORY_PREFIXES: Record<string, string> = {
-  artesanal: 'ART', artesanales: 'ART',
-  comida: 'COM', comidas: 'COM',
-  caramelo: 'CAR', caramelos: 'CAR',
-  golosina: 'GOL', golosinas: 'GOL',
-  bijouterie: 'BIJ', bijoutería: 'BIJ',
-  accesorios: 'ACC',
-  bebida: 'BEB', bebidas: 'BEB',
-  snack: 'SNK', snacks: 'SNK',
-  limpieza: 'LIM',
-  fiambre: 'FIA', fiambres: 'FIA',
-  lacteos: 'LAC', lácteos: 'LAC',
-  panaderia: 'PAN', panadería: 'PAN',
-  verduleria: 'VER', verdulería: 'VER',
-  frutas: 'FRU',
-  kiosco: 'KIO',
-  varios: 'VAR',
-};
-
-function generateInternalBarcode(categoryName?: string): string {
-  const prefix = categoryName
-    ? (CATEGORY_PREFIXES[categoryName.toLowerCase().trim()] || 'INT')
-    : 'INT';
-  const timestamp = Date.now().toString(36).toUpperCase().slice(-6);
-  const random = Math.random().toString(36).substring(2, 4).toUpperCase();
-  return `${prefix}-${timestamp}${random}`;
-}
+// [H-03] Única implementación del generador de códigos internos, compartida
+// con el renderer. Antes había una copia acá y otra en shared/utils.
+import { generateInternalBarcode } from '../../shared/utils/barcodeGenerator';
 
 interface CreateProductData {
   barcode?: string; // Opcional - si no se provee, se genera automáticamente
@@ -280,21 +254,30 @@ export function registerProductHandlers(ipcMain: IpcMain): void {
   // Buscar productos
   ipcMain.handle('products:search', async (_, query: string) => {
     try {
-      // SQLite no soporta búsqueda case-insensitive nativa
-      // Obtenemos todos los productos activos y filtramos en JavaScript
-      const allProducts = await prisma.product.findMany({
-        where: { active: true },
+      const term = query.trim();
+
+      if (!term) {
+        return { success: true, data: [] };
+      }
+
+      // [Fase 3] Antes se traía TODO el catálogo activo con su categoría y se
+      // filtraba en JS en cada búsqueda (un catálogo de 3.000 productos tardaba
+      // ~50 ms por tecla). Ahora el filtro y el límite los hace SQLite;
+      // `LIKE` es case-insensitive para ASCII, que es el caso normal acá.
+      const products = await prisma.product.findMany({
+        where: {
+          active: true,
+          OR: [
+            { name: { contains: term } },
+            { barcode: { contains: term } },
+            { description: { contains: term } },
+          ],
+        },
         include: { category: true },
         orderBy: { name: 'asc' },
+        take: 20,
       });
-      
-      const lowerQuery = query.toLowerCase();
-      const products = allProducts.filter(p => 
-        p.name.toLowerCase().includes(lowerQuery) ||
-        p.barcode.toLowerCase().includes(lowerQuery) ||
-        (p.description && p.description.toLowerCase().includes(lowerQuery))
-      ).slice(0, 20);
-      
+
       return { success: true, data: products };
     } catch (error) {
       logger.error('Product', 'Error searching products', error);
@@ -305,15 +288,16 @@ export function registerProductHandlers(ipcMain: IpcMain): void {
   // Obtener productos con stock bajo
   ipcMain.handle('products:getLowStock', async () => {
     try {
+      // [S-10] Comparar stock contra el minStock REAL de cada producto.
+      // La referencia de campo de Prisma no funciona de forma fiable con SQLite,
+      // así que el filtro se hace en JS sobre los productos activos.
       const products = await prisma.product.findMany({
-        where: {
-          active: true,
-          stock: { lte: prisma.product.fields.minStock },
-        },
+        where: { active: true },
         include: { category: true },
         orderBy: { stock: 'asc' },
       });
-      return { success: true, data: products };
+      const lowStock = products.filter((product) => product.stock <= product.minStock);
+      return { success: true, data: lowStock };
     } catch (error) {
       logger.error('Product', 'Error getting low stock products', error);
       return { success: false, error: 'Error al obtener productos con stock bajo' };

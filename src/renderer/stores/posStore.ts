@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { Product } from './productsStore';
+import { resolveScannedCode, ScanResult } from '../utils/scan';
 
 export interface CartItem {
   product: Product;
@@ -44,10 +45,13 @@ interface POSState {
   setAmountPaid: (amount: number) => void;
   clearCart: () => void;
   processSale: (userId: string, cashRegisterId?: string, transferFee?: number, customerId?: string, mixedPayment?: MixedPaymentData) => Promise<boolean>;
-  scanBarcode: (barcode: string) => Promise<Product | null>;
+  scanBarcode: (barcode: string) => Promise<ScanResult>;
   clearNotFoundBarcode: () => void;
   clearMultipleProducts: () => void;
 }
+
+// Escaneo en curso (para no duplicar la consulta del mismo código)
+let inFlightScan: { code: string; promise: Promise<ScanResult> } | null = null;
 
 export const usePOSStore = create<POSState>((set, get) => ({
   items: [],
@@ -187,6 +191,8 @@ export const usePOSStore = create<POSState>((set, get) => ({
   },
 
   clearCart: () => {
+    // [S-07] Limpiar también los avisos transitorios: si no, un "no encontrado"
+    // viejo queda visible después de cobrar o vaciar el carrito.
     set({
       items: [],
       discount: 0,
@@ -194,6 +200,9 @@ export const usePOSStore = create<POSState>((set, get) => ({
       amountPaid: 0,
       lastScannedProduct: null,
       error: null,
+      notFoundBarcode: null,
+      multipleProducts: null,
+      isProcessing: false,
     });
   },
 
@@ -266,36 +275,53 @@ export const usePOSStore = create<POSState>((set, get) => ({
   },
 
   scanBarcode: async (barcode: string) => {
+    const code = barcode.trim();
+
+    if (!code) {
+      return { type: 'error', error: 'Código vacío' };
+    }
+
+    // [S-06] Un mismo código escaneado dos veces seguidas comparte la misma
+    // consulta en curso: no se duplica la lectura ni el item del carrito.
+    if (inFlightScan && inFlightScan.code === code) {
+      return inFlightScan.promise;
+    }
+
+    const promise = (async (): Promise<ScanResult> => {
+      const lookup = await resolveScannedCode(code);
+
+      switch (lookup.type) {
+        case 'product':
+          get().addItem(lookup.product);
+          set({ notFoundBarcode: null, multipleProducts: null, error: null });
+          return lookup;
+
+        case 'multiple':
+          set({ multipleProducts: lookup.products, notFoundBarcode: null, error: null });
+          return lookup;
+
+        case 'notFound':
+          set({
+            error: `Producto no encontrado: ${code}`,
+            notFoundBarcode: code,
+            multipleProducts: null,
+          });
+          return lookup;
+
+        default:
+          set({ error: lookup.error });
+          return lookup;
+      }
+    })();
+
+    inFlightScan = { code, promise };
+
     try {
-      const result = await window.api.products.getByBarcode(barcode) as {
-        success: boolean;
-        data?: Product | Product[];
-        notFound?: boolean;
-        multiple?: boolean;
-        error?: string;
-      };
-
-      if (result.success && result.data) {
-        // Si hay múltiples productos con el mismo código
-        if (result.multiple && Array.isArray(result.data)) {
-          set({ multipleProducts: result.data });
-          return null; // No agregar automáticamente, mostrar selector
-        }
-        
-        // Producto único, agregar al carrito
-        const product = result.data as Product;
-        get().addItem(product);
-        return product;
+      return await promise;
+    } finally {
+      if (inFlightScan && inFlightScan.promise === promise) {
+        inFlightScan = null;
       }
-
-      if (result.notFound) {
-        set({ error: `Producto no encontrado: ${barcode}`, notFoundBarcode: barcode });
-      }
-
-      return null;
-    } catch (error) {
-      console.error('Error scanning barcode:', error);
-      return null;
     }
   },
 

@@ -1,6 +1,4 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
-import { changeLanguage } from '../i18n';
 import { useAuthStore } from '../stores/authStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore, ACCENT_COLORS, AccentColor, ThemeMode } from '../stores/themeStore';
@@ -8,7 +6,6 @@ import {
   FiShield,
   FiInfo,
   FiSave,
-  FiGlobe,
   FiDownload,
   FiRefreshCw,
   FiCheckCircle,
@@ -46,10 +43,8 @@ interface AppConfig {
 type TabType = 'appearance' | 'business' | 'security' | 'about';
 
 export default function SettingsPage() {
-  const { t, i18n } = useTranslation();
   const [activeTab, setActiveTab] = useState<TabType>('appearance');
   const [, setLoading] = useState(true);
-  const [currentLanguage, setCurrentLanguage] = useState(i18n.language);
   const { accentColor, setAccentColor, themeMode, setThemeMode } = useThemeStore();
   
   const [businessData, setBusinessData] = useState({
@@ -258,7 +253,7 @@ export default function SettingsPage() {
     e.preventDefault();
     
     if (securityData.newPassword !== securityData.confirmPassword) {
-      setMessage({ type: 'error', text: t('settings.passwordsMismatch') });
+      setMessage({ type: 'error', text: 'Las contraseñas no coinciden' });
       return;
     }
 
@@ -291,8 +286,8 @@ export default function SettingsPage() {
     <div className="h-full flex flex-col p-6 overflow-hidden">
       {/* Header */}
       <div className="mb-6 flex-shrink-0">
-        <h1 className="text-2xl font-bold">{t('settings.title')}</h1>
-        <p className="text-app-muted">{t('settings.subtitle')}</p>
+        <h1 className="text-2xl font-bold">Configuración</h1>
+        <p className="text-app-muted">Ajustes del sistema</p>
       </div>
 
       {/* Mensaje */}
@@ -335,56 +330,6 @@ export default function SettingsPage() {
           {/* ===== TAB APARIENCIA ===== */}
           {activeTab === 'appearance' && (
             <div className="space-y-8">
-              {/* Idioma */}
-              <section className="bg-app-card border border-app-border rounded-2xl p-6">
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 rounded-xl bg-primary-500/20 flex items-center justify-center">
-                    <FiGlobe className="text-primary-400" size={20} />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-lg">Idioma</h3>
-                    <p className="text-sm text-app-muted">Selecciona el idioma de la aplicación</p>
-                  </div>
-                </div>
-                
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={() => { changeLanguage('es'); setCurrentLanguage('es'); }}
-                    className={`p-4 rounded-xl border-2 transition-all flex items-center gap-4 ${
-                      currentLanguage === 'es'
-                        ? 'border-primary-500 bg-primary-500/10'
-                        : 'border-app-border hover:border-app-muted bg-app-bg'
-                    }`}
-                  >
-                    <span className="text-3xl">🇪🇸</span>
-                    <div className="text-left">
-                      <p className="font-semibold">ES</p>
-                      <p className="text-sm text-app-muted">Español</p>
-                    </div>
-                    {currentLanguage === 'es' && (
-                      <FiCheck className="ml-auto text-primary-400" size={20} />
-                    )}
-                  </button>
-                  <button
-                    onClick={() => { changeLanguage('en'); setCurrentLanguage('en'); }}
-                    className={`p-4 rounded-xl border-2 transition-all flex items-center gap-4 ${
-                      currentLanguage === 'en'
-                        ? 'border-primary-500 bg-primary-500/10'
-                        : 'border-app-border hover:border-app-muted bg-app-bg'
-                    }`}
-                  >
-                    <span className="text-3xl">🇺🇸</span>
-                    <div className="text-left">
-                      <p className="font-semibold">US</p>
-                      <p className="text-sm text-app-muted">English</p>
-                    </div>
-                    {currentLanguage === 'en' && (
-                      <FiCheck className="ml-auto text-primary-400" size={20} />
-                    )}
-                  </button>
-                </div>
-              </section>
-
               {/* Modo de tema */}
               <section className="bg-app-card border border-app-border rounded-2xl p-6">
                 <div className="flex items-center gap-3 mb-4">

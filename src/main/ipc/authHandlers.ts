@@ -634,13 +634,14 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
         return { success: false, error: 'No hay sesión activa' };
       }
 
-      // Verificar si ya hay una caja abierta
+      // [S-08] Cada turno/usuario tiene su propia caja: la caja abierta de
+      // otro usuario no impide abrir la propia.
       const openCash = await prisma.cashRegister.findFirst({
-        where: { status: 'OPEN' },
+        where: { status: 'OPEN', userId: currentSession.userId },
       });
 
       if (openCash) {
-        return { success: false, error: 'Ya hay una caja abierta' };
+        return { success: false, error: 'Ya hay una caja abierta en este turno' };
       }
 
       const cashRegister = await prisma.cashRegister.create({
@@ -666,12 +667,13 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
         return { success: false, error: 'No hay sesión activa' };
       }
 
+      // [S-08] Se cierra la caja del turno activo, no la de otro usuario
       const openCash = await prisma.cashRegister.findFirst({
-        where: { status: 'OPEN' },
+        where: { status: 'OPEN', userId: currentSession.userId },
       });
 
       if (!openCash) {
-        return { success: false, error: 'No hay caja abierta' };
+        return { success: false, error: 'No hay una caja abierta en este turno' };
       }
 
       const currentDetails = await buildCashRegisterDetails(openCash.id);
@@ -709,11 +711,15 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
     }
   });
 
-  // Obtener caja actual
+  // Obtener caja actual (la del turno del usuario logueado)
   ipcMain.handle('cashRegister:getCurrent', async () => {
     try {
+      if (!currentSession) {
+        return { success: true, data: null };
+      }
+
       const openCash = await prisma.cashRegister.findFirst({
-        where: { status: 'OPEN' },
+        where: { status: 'OPEN', userId: currentSession.userId },
       });
 
       if (!openCash) {
@@ -749,19 +755,50 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
   // Forzar cierre de caja (para casos de inconsistencia después de actualizaciones)
   ipcMain.handle('cashRegister:forceClose', async () => {
     try {
-      // Cerrar todas las cajas abiertas
-      const result = await prisma.cashRegister.updateMany({
-        where: { status: 'OPEN' },
-        data: {
-          status: 'CLOSED',
-          closedAt: new Date(),
-          finalAmount: 0,
-          difference: 0,
-        },
+      if (!currentSession) {
+        return { success: false, error: 'No hay sesión activa' };
+      }
+
+      // [S-08] Un admin repara todos los turnos; un cajero, sólo el suyo
+      const openRegisters = await prisma.cashRegister.findMany({
+        where: currentSession.role === 'ADMIN'
+          ? { status: 'OPEN' }
+          : { status: 'OPEN', userId: currentSession.userId },
       });
 
-      logger.info('Auth', `Cajas forzadamente cerradas: ${result.count}`);
-      return { success: true, count: result.count };
+      // [S-09] Cerrar preservando montos: el cierre forzado no debe dejar la
+      // caja en 0 ni borrar el efectivo que ya había y se vendió.
+      let count = 0;
+
+      for (const openCash of openRegisters) {
+        const details = await buildCashRegisterDetails(openCash.id);
+        const expectedAmount = details
+          ? openCash.initialAmount + details.generalCashTotal
+          : openCash.initialAmount;
+
+        const notes = [
+          openCash.notes?.trim(),
+          'Cierre forzado: se conservó el monto esperado en caja.',
+        ]
+          .filter(Boolean)
+          .join(' | ');
+
+        await prisma.cashRegister.update({
+          where: { id: openCash.id },
+          data: {
+            status: 'CLOSED',
+            closedAt: new Date(),
+            finalAmount: expectedAmount,
+            difference: 0,
+            notes,
+          },
+        });
+
+        count += 1;
+      }
+
+      logger.info('Auth', `Cajas forzadamente cerradas: ${count}`);
+      return { success: true, count };
     } catch (error) {
       logger.error('Auth', 'Error forzando cierre de caja:', error);
       return { success: false, error: 'Error al forzar cierre' };
