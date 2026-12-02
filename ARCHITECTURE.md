@@ -124,6 +124,7 @@ flowchart LR
 | Base de datos | `prisma/stockpos.db` | `%APPDATA%/StockPOS/stockpos.db` (`app.getPath('userData')`) |
 | Backups | `backups/` | `userData/backups/` |
 | Copia extra | — | `Documentos/stockpos-backups/` |
+| Sesión | `userData/session.json` | `userData/session.json` (sólo el `userId`; ver §6) |
 
 > La ruta de producción **no debe cambiar**: `legacyMigration.ts` la usa para detectar instalaciones previas.
 > Si cambiás `productName` en `package.json`, cambia `userData`; el nombre de archivo `stockpos.db` se mantiene fijo.
@@ -231,12 +232,16 @@ escaneo/búsqueda o hay un modal abierto (S-04). El lector escribe en un `<input
 | PIN | ✅ único por usuario |
 | CSP | ✅ aplicada con `<meta http-equiv="Content-Security-Policy">` en `index.html` (SEC-03). `script-src` admite `'unsafe-inline'` porque lo exige el preamble de React Refresh en desarrollo; no se permiten scripts remotos |
 | Validación de sesión/rol en IPC | ✅ `ipcGuards.ts` envuelve `ipcMain.handle` antes de registrar los handlers: exige sesión en todos los canales salvo la lista pública (login, setup, licencia y updater) y rol ADMIN en usuarios, categorías/edición de productos, stock manual, reportes, backups y cancelación de ventas (SEC-01) |
+| Sesión autoritativa en el proceso principal | ✅ tras un login válido se guarda el `userId` en `userData/session.json`; `auth:restoreSession` **no recibe parámetros** y sólo reabre esa sesión (SEC-05) |
+| Navegación de la ventana | ✅ `will-navigate` sólo permite la URL de la app y `setWindowOpenHandler` deniega ventanas nuevas (SEC-06) |
 | `asar` | ❌ desactivado: el código se distribuye legible (SEC-04) |
 | Firma de instaladores | ❌ no configurada |
 
-> **Limitación conocida:** `auth:restoreSession` sigue aceptando el `userId` que manda el renderer
-> (es el mecanismo para reabrir la sesión guardada en `localStorage`), así que no hay token de sesión
-> firmado. Cerrarlo requiere persistir la sesión en el proceso principal.
+> **Limitación conocida:** `session.json` guarda sólo el `userId` y no está cifrado: alguien con
+> acceso de escritura a `userData` puede reemplazarlo. Lo que se cerró es el camino por IPC (antes
+> cualquier renderer podía abrir una sesión de ADMIN mandando un `userId`). El renderer ya no elige
+> el usuario: al arrancar se reabre la sesión guardada por el proceso principal y `checkSession()`
+> reconcilia el `localStorage` con lo que responde el backend.
 > Los movimientos de stock usan el usuario de la sesión, no el `userId` que manda el renderer.
 
 ## 7. Licencias (estado actual, con honestidad)
