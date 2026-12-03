@@ -257,7 +257,7 @@ async function validateLicense(): Promise<LicenseInfo> {
   if (parsed) {
     const sigValid = verifyEd25519(parsed.rawPayloadB64, parsed.signatureB64);
     const checkState = loadCheckState();
-    const lastCheck = checkState.lastOnlineCheck ? new Date(checkState.lastOnlineCheck) : null;
+    let lastCheck = checkState.lastOnlineCheck ? new Date(checkState.lastOnlineCheck) : null;
     const now = new Date();
 
     // Si ya estaba marcado revocado localmente, no reintentar hasta que expire el intervalo
@@ -281,10 +281,15 @@ async function validateLicense(): Promise<LicenseInfo> {
         saveCheckState({ lastOnlineCheck: now.toISOString(), revoked: true, dueDate, blocked, paymentStatus });
       } else {
         // unreachable: mantener datos cacheados (no sobrescribir con null)
-        saveCheckState({ lastOnlineCheck: checkState.lastOnlineCheck, revoked: checkState.revoked, dueDate: checkState.dueDate, blocked: checkState.blocked, paymentStatus: checkState.paymentStatus });
+        // Si no había check previo (primera activación offline), iniciar la gracia ahora
+        const newLastCheck = checkState.lastOnlineCheck ?? now.toISOString();
+        saveCheckState({ lastOnlineCheck: newLastCheck, revoked: checkState.revoked, dueDate: checkState.dueDate, blocked: checkState.blocked, paymentStatus: checkState.paymentStatus });
         dueDate = checkState.dueDate;
         blocked = checkState.blocked;
         paymentStatus = checkState.paymentStatus;
+        if (!lastCheck) {
+          lastCheck = new Date(newLastCheck);
+        }
       }
     } else if (checkState.revoked) {
       phoneHomeResult = 'revoked';
