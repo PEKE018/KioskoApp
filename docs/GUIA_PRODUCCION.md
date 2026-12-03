@@ -101,7 +101,7 @@ en el SmartScreen. Hoy `win.signAndEditExecutable` está en `false` en `package.
    - `latest.yml`
 3. Verificar que `latest.yml` publicado apunte al mismo nombre de archivo que subiste.
 
-**Requisito:** el repositorio `PEKE018/StockPOS` tiene que ser **público**. La app en la máquina
+**Requisito:** el repositorio `PEKE018/KioskoApp` tiene que ser **público**. La app en la máquina
 del cliente descarga sin token; si el repo es privado, `electron-updater` no puede leer el release
 y las actualizaciones fallan en silencio (queda el error en los logs).
 
@@ -129,7 +129,7 @@ Estructura:
 
 ### Cómo funciona hoy
 
-- `electron-updater` con `publish.provider: github` → `PEKE018/StockPOS` (configurado en `package.json`).
+- `electron-updater` con `publish.provider: github` → `PEKE018/KioskoApp` (configurado en `package.json`).
 - `autoDownload: false` y `autoInstallOnAppQuit: false`: el usuario decide descargar e instalar.
 - Al descargarse una actualización se crea un backup `PRE-UPDATE-to-<versión>-<fecha>.db` en
   `%APPDATA%/StockPOS/backups` y en `Documentos/stockpos-backups`.

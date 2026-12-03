@@ -17,7 +17,7 @@
 | Base de datos | **SQLite** | Archivo local, sin servidor |
 | ORM | **Prisma 5** | `PrismaClient` singleton en el proceso principal |
 | Logging | electron-log | `src/main/utils/logger.ts` |
-| Actualizaciones | electron-updater | GitHub Releases (`PEKE018/StockPOS`) |
+| Actualizaciones | electron-updater | GitHub Releases (`PEKE018/KioskoApp`) |
 | Pruebas | Vitest | `src/tests/**` |
 
 > **No hay PostgreSQL.** Versiones anteriores de este documento lo mencionaban por error.
@@ -275,7 +275,7 @@ Diseño híbrido Ed25519 + Firebase:
 
 ## 8. Actualizaciones
 
-- `electron-updater` con `publish.provider: github` → `PEKE018/StockPOS`. El repo debe ser
+- `electron-updater` con `publish.provider: github` → `PEKE018/KioskoApp`. El repo debe ser
   **público**: la app del cliente no manda token y `electron-updater` no lee releases privados.
 - `autoDownload: false` y `autoInstallOnAppQuit: false`: el usuario decide cuándo descargar e instalar.
 - Antes de instalar, se crea un backup `PRE-UPDATE-*` en `userData/backups` y en Documentos.

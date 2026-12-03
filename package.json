@@ -1,6 +1,6 @@
 {
   "name": "stock-pos",
-  "version": "2.0.1",
+  "version": "2.0.8",
   "description": "Sistema de gestión de stock y ventas",
   "main": "dist/main/index.js",
   "author": "StockPOS",
@@ -126,7 +126,7 @@
     "publish": {
       "provider": "github",
       "owner": "PEKE018",
-      "repo": "StockPOS",
+      "repo": "KioskoApp",
       "releaseType": "release"
     }
   }
