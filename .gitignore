@@ -9,6 +9,7 @@ out/
 # Release builds
 release/*.exe
 release/*.exe.blockmap
+base-2.0.8/
 release/*.msi
 release/*.dmg
 release/*.AppImage
