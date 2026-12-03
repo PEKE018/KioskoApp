@@ -30,12 +30,12 @@ const LICENSE_FILE_NAME = 'license.key';
 const CHECK_FILE_NAME = 'license-check.json';
 const TRIAL_DAYS = 15;
 const SECRET_KEY = 'StockPOS2024SecretKey!@#$'; // sólo para trial (best effort)
-const FIREBASE_PROJECT_ID = 'REPLACE_WITH_YOUR_PROJECT_ID';
-const FIREBASE_API_KEY = 'REPLACE_WITH_YOUR_API_KEY';
+const FIREBASE_PROJECT_ID = 'stockpos-licenses';
+const FIREBASE_API_KEY = 'AIzaSyCM5xlgHsLT5kmLQmjKsdSdwFWOHDHuLOc';
 
 // Clave pública Ed25519 embebida (la privada queda fuera del repo)
 const PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAkEOnRTxvzaiVRxt3ja8w5R1gey7RLTJwcr4cOlFDm+s=
+MCowBQYDK2VwAyEALuftTf54iS7ZRd5GtLClSbwq0Th++BA0q0tlZw2n6Bg=
 -----END PUBLIC KEY-----`;
 
 interface LicenseData {
