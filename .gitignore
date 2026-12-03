@@ -77,3 +77,6 @@ license.key
 
 # Credenciales generadas en el primer arranque
 CREDENCIALES_INICIALES.txt
+
+# Runtime license cache
+license-check.json

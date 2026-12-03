@@ -1,6 +1,6 @@
 {
   "name": "stock-pos",
-  "version": "2.2.11",
+  "version": "2.2.12",
   "description": "Sistema de gestión de stock y ventas",
   "main": "dist/main/index.js",
   "author": "StockPOS",

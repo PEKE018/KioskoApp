@@ -448,7 +448,17 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
     if (!currentSession) {
       return { success: false, data: null };
     }
-    return { success: true, data: currentSession };
+    // Exponer `id` (no `userId`) para que el renderer use la misma forma que
+    // login/restoreSession y no pierda el identificador del usuario.
+    return {
+      success: true,
+      data: {
+        id: currentSession.userId,
+        username: currentSession.username,
+        name: currentSession.name,
+        role: currentSession.role,
+      },
+    };
   });
 
   // Restaurar sesión (cuando el frontend tiene usuario guardado pero el backend se reinició).

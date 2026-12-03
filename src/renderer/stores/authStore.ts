@@ -93,8 +93,10 @@ export const useAuthStore = create<AuthState>()(
             };
             
             if (currentResult.success && currentResult.data) {
-              // Backend tiene sesión: usarla como fuente de verdad
-              set({ user: currentResult.data });
+              // Backend tiene sesión: usarla como fuente de verdad.
+              // Normalizar por si el backend devuelve `userId` en lugar de `id`.
+              const data = currentResult.data as { id?: string; userId?: string; username: string; name: string; role: 'ADMIN' | 'CASHIER' };
+              set({ user: { id: data.id ?? data.userId ?? '', username: data.username, name: data.name, role: data.role } });
               return;
             }
             
@@ -106,7 +108,8 @@ export const useAuthStore = create<AuthState>()(
             };
             
             if (restoreResult.success && restoreResult.data) {
-              set({ user: restoreResult.data });
+              const data = restoreResult.data as { id?: string; userId?: string; username: string; name: string; role: 'ADMIN' | 'CASHIER' };
+              set({ user: { id: data.id ?? data.userId ?? '', username: data.username, name: data.name, role: data.role } });
             } else {
               // No se pudo restaurar, limpiar sesión
               set({ user: null });
@@ -121,7 +124,16 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'app-auth',
+      version: 2,
       partialize: (state) => ({ user: state.user }),
+      migrate: (persistedState: unknown) => {
+        const state = persistedState as { user?: { id?: string; userId?: string; username: string; name: string; role: 'ADMIN' | 'CASHIER' } | null };
+        if (state?.user) {
+          const u = state.user;
+          state.user = { id: u.id ?? u.userId ?? '', username: u.username, name: u.name, role: u.role };
+        }
+        return state as AuthState;
+      },
     }
   )
 );
