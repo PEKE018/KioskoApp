@@ -42,7 +42,7 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   const checkSession = useAuthStore((state) => state.checkSession);
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
-  const [licenseBlocked, setLicenseBlocked] = useState<{ message: string; paymentWarning?: string | null; daysUntilDue?: number | null } | null>(null);
+  const [licenseBlocked, setLicenseBlocked] = useState<{ message: string; paymentWarning?: string | null; daysUntilDue?: number | null; paymentUrl?: string | null } | null>(null);
   const [licenseWarning, setLicenseWarning] = useState<string | null>(null);
 
   // Verificar si necesita setup inicial
@@ -98,6 +98,7 @@ export default function App() {
           paymentWarning: string | null;
           daysUntilDue: number | null;
           dueDate: string | null;
+          paymentUrl: string | null;
         };
       };
       if (result.success && result.data) {
@@ -108,6 +109,7 @@ export default function App() {
             message: d.message || 'Sistema bloqueado. Regularice su situación.',
             paymentWarning: d.paymentWarning,
             daysUntilDue: d.daysUntilDue,
+            paymentUrl: d.paymentUrl,
           });
         } else {
           setLicenseBlocked(null);
@@ -162,6 +164,7 @@ export default function App() {
         message={licenseBlocked.message}
         paymentWarning={licenseBlocked.paymentWarning}
         daysUntilDue={licenseBlocked.daysUntilDue}
+        paymentUrl={licenseBlocked.paymentUrl ?? undefined}
         onActivated={() => runLicenseCheck()}
       />
     );

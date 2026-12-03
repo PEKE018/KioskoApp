@@ -8,7 +8,7 @@ interface Props {
   onActivated?: () => void;
 }
 
-const DEFAULT_PAYMENT_URL = 'https://mpago.la/stockpos';
+const DEFAULT_PAYMENT_URL = 'https://mpago.li/2adjqtH';
 
 export default function LicenseBlockScreen({ message, paymentWarning, daysUntilDue, paymentUrl, onActivated }: Props) {
   const [loading, setLoading] = useState(false);

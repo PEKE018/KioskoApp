@@ -7,5 +7,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if false; // Escrituras solo desde la consola de Firebase o el script con API key
     }
+
+    // Configuración global (link de pago, etc.): lectura pública, escritura solo admin (vía panel)
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
   }
 }

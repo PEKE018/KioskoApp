@@ -152,6 +152,52 @@ el trial no se probaron en ejecución. La lógica pura (decisión) sí está tes
 - `package.json` (script `release:verify`)
 - `ARCHITECTURE.md`, `docs/GUIA_PRODUCCION.md`
 
+## 8. Integración de pagos (MercadoPago) — Ruta 1 manual
+
+### Objetivo
+
+Cobrar la licencia mensual sin backend propio: el cliente paga en MercadoPago, el admin
+recibe la notificación, genera el token de licencia manualmente y se lo envía al cliente,
+quien lo pega en la pantalla de bloqueo de la app.
+
+### Flujo operativo (manual)
+
+1. El cliente abre la app y ve la pantalla de bloqueo (`LicenseBlockScreen`) con el botón
+   "Pagar / Regularizar".
+2. El botón abre el link de pago configurado (`DEFAULT_PAYMENT_URL` en
+   `src/renderer/components/LicenseBlockScreen.tsx`, ahora con el link real de MercadoPago).
+3. El cliente completa el pago en MercadoPago (tarjeta, transferencia, etc.).
+4. MercadoPago notifica al admin por email/panel ("Tu venta").
+5. El admin genera el token de licencia:
+   ```bash
+   # Con gracia de pago (recomendado: 30 días de licencia por mes pagado)
+   node scripts/generate-license.js --email cliente@x.com --type basic --machine ANY --days 30 --due 2026-01-31 --plan subscription --register
+   ```
+   (requiere env `FIREBASE_PROJECT_ID` y `FIREBASE_API_KEY`, y login admin vía `--register`).
+6. El admin copia el token impreso y se lo envía al cliente (email/WhatsApp).
+7. El cliente pega el token en la pantalla de bloqueo y presiona "Activar licencia".
+   La app valida la firma Ed25519 localmente y desbloquea.
+8. El admin marca el pago como pagado en el panel (`paymentStatus = paid`, `dueDate`
+   actualizada) y, si corresponde, desbloquea (`blocked = false`).
+
+### Configuración del link de pago
+
+- En el código: constante `DEFAULT_PAYMENT_URL` en `LicenseBlockScreen.tsx`.
+- En el panel admin (`StockPOS-Admin`): sección "Link de pago (MercadoPago)" guarda la URL en
+  Firestore (`config/payment`, campo `url`). Sirve de referencia centralizada y para copiar.
+- Para crear el link: MercadoPago → Cobrar → Link de pago → monto mensual → sin vencimiento.
+  (Opción avanzada: Suscripciones/Preapproval para cobro recurrente automático.)
+
+### Consideraciones
+
+- Ruta 1 es manual: el envío del token depende del admin. Aceptable para los primeros clientes.
+- Ruta 2 (futura): Cloud Function + webhook de MercadoPago + envío automático de token por email.
+  Requiere backend (Firebase Functions) y servicio de email. Evaluar cuando el volumen lo justifique.
+- El bloqueo por falta de pago se detecta en el próximo phone-home (≤5 min con polling activo,
+  o al reiniciar la app). Para probar inmediatamente: borrar `license-check.json` en
+  `%APPDATA%/StockPOS/` y reiniciar.
+- `DEFAULT_PAYMENT_URL` debe mantenerse actualizado si se regenera el link de pago.
+
 ## 7. Candidatos para el futuro
 
 - Activar `asar` + firma de código (requiere probar instalador completo).

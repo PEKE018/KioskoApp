@@ -110,6 +110,7 @@ declare global {
             daysUntilDue: number | null;
             paymentStatus: 'paid' | 'unpaid' | null;
             paymentWarning: string | null;
+            paymentUrl: string | null;
           };
         }>;
         hasFeature: (feature: string) => Promise<unknown>;
