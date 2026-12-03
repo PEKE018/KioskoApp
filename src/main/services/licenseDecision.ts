@@ -41,7 +41,7 @@ export interface LicenseDecision {
 }
 
 export const PHONE_HOME_INTERVAL_DAYS = 7;
-export const GRACE_DAYS = 30;
+export const GRACE_DAYS = 6;
 
 export function parseToken(token: string | null): ParsedToken | null {
   if (!token) return null;

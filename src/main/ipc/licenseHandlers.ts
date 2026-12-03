@@ -248,7 +248,9 @@ async function checkRevocation(licenseId: string): Promise<PhoneHomeData> {
 }
 
 // === Validación principal (async) ===
-async function validateLicense(): Promise<LicenseInfo> {
+// forcePhoneHome: ignora el intervalo de 7 días y consulta Firestore siempre.
+// Se usa para detección rápida de bloqueo (polling / foco de ventana).
+async function validateLicense(forcePhoneHome: boolean = false): Promise<LicenseInfo> {
   const machineId = getMachineId();
   const token = loadLicenseFile();
 
@@ -261,7 +263,7 @@ async function validateLicense(): Promise<LicenseInfo> {
     const now = new Date();
 
     // Si ya estaba marcado revocado localmente, no reintentar hasta que expire el intervalo
-    const phNeeded = needsPhoneHome(lastCheck, now, PHONE_HOME_INTERVAL_DAYS);
+    const phNeeded = forcePhoneHome || needsPhoneHome(lastCheck, now, PHONE_HOME_INTERVAL_DAYS);
 
     let phoneHomeResult: PhoneHomeResult | null = null;
     let dueDate: string | null = checkState.dueDate;
@@ -555,8 +557,8 @@ function hasFeature(feature: string): boolean {
 
 // === Registro de handlers IPC ===
 export function registerLicenseHandlers(): void {
-  ipcMain.handle('license:validate', async () => {
-    const info = await validateLicense();
+  ipcMain.handle('license:validate', async (_, force?: boolean) => {
+    const info = await validateLicense(force === true);
     return { success: info.isValid, ...info };
   });
 
@@ -570,13 +572,13 @@ export function registerLicenseHandlers(): void {
     return result;
   });
 
-  ipcMain.handle('license:getInfo', async () => {
-    const info = await validateLicense();
+  ipcMain.handle('license:getInfo', async (_, force?: boolean) => {
+    const info = await validateLicense(force === true);
     return { success: true, data: info };
   });
 
-  ipcMain.handle('license:hasFeature', async (_, feature: string) => {
-    const info = await validateLicense();
+  ipcMain.handle('license:hasFeature', async (_, feature: string, force?: boolean) => {
+    const info = await validateLicense(force === true);
     return { success: true, hasFeature: info.isValid && info.features.includes(feature) };
   });
 

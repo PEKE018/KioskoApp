@@ -87,9 +87,9 @@ export default function App() {
   }, [checkSession]);
 
   // Verificar licencia (bloqueo por pago / aviso)
-  const runLicenseCheck = async () => {
+  const runLicenseCheck = async (force: boolean = false) => {
     try {
-      const result = await window.api.license.getInfo() as {
+      const result = await window.api.license.getInfo(force) as {
         success: boolean;
         data?: {
           isValid: boolean;
@@ -123,6 +123,22 @@ export default function App() {
 
   useEffect(() => {
     runLicenseCheck();
+    // Polling cada 5 minutos para detectar bloqueo instantáneo del admin
+    const interval = setInterval(() => runLicenseCheck(true), 5 * 60 * 1000);
+    // Verificar también al recuperar el foco de la ventana (throttled)
+    let lastFocusCheck = 0;
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusCheck > 60 * 1000) {
+        lastFocusCheck = now;
+        runLicenseCheck(true);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   // Mostrar loading mientras verifica
@@ -149,7 +165,7 @@ export default function App() {
         onActivated={() => runLicenseCheck()}
       />
     );
-  }
+  }
 
   return (
     <>

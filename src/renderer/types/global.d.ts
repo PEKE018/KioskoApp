@@ -94,9 +94,9 @@ declare global {
         getDir: () => Promise<unknown>;
       };
       license: {
-        validate: () => Promise<unknown>;
+        validate: (force?: boolean) => Promise<unknown>;
         activate: (licenseKey: string) => Promise<unknown>;
-        getInfo: () => Promise<{
+        getInfo: (force?: boolean) => Promise<{
           success: boolean;
           data?: {
             isValid: boolean;

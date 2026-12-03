@@ -128,9 +128,9 @@ contextBridge.exposeInMainWorld('api', {
 
     // === LICENCIA ===
   license: {
-    validate: () => ipcRenderer.invoke('license:validate'),
+    validate: (force?: boolean) => ipcRenderer.invoke('license:validate', force),
     activate: (licenseKey: string) => ipcRenderer.invoke('license:activate', licenseKey),
-    getInfo: () => ipcRenderer.invoke('license:getInfo'),
+    getInfo: (force?: boolean) => ipcRenderer.invoke('license:getInfo', force),
     hasFeature: (feature: string) => ipcRenderer.invoke('license:hasFeature', feature),
     getMachineId: () => ipcRenderer.invoke('license:getMachineId'),
   },
@@ -139,7 +139,7 @@ contextBridge.exposeInMainWorld('api', {
   app: {
     openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url),
     quit: () => ipcRenderer.invoke('app:quit'),
-  },
+  },
 
   // === ACTUALIZACIONES ===
   updater: {
@@ -260,9 +260,9 @@ declare global {
         getDir: () => Promise<unknown>;
       };
       license: {
-        validate: () => Promise<unknown>;
+        validate: (force?: boolean) => Promise<unknown>;
         activate: (licenseKey: string) => Promise<unknown>;
-        getInfo: () => Promise<unknown>;
+        getInfo: (force?: boolean) => Promise<unknown>;
         hasFeature: (feature: string) => Promise<unknown>;
         getMachineId: () => Promise<unknown>;
       };
