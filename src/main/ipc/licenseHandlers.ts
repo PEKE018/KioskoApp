@@ -5,7 +5,7 @@
  *  - Validación LOCAL con Ed25519 (clave pública embebida). Funciona sin internet.
  *  - Phone-home a Firestore cada 7 días sólo para revocación/no-pago, con gracia
  *    offline de 30 días.
- *  - Trial de 15 días generado localmente (best effort, no es el foco de seguridad).
+ *  - Trial de 10 días generado localmente (best effort, no es el foco de seguridad).
  *
  * La clave privada NO está en este archivo ni en el repo: vive en
  * .license-keys/private.pem (gitignored) y se usa con scripts/generate-license.js.
@@ -28,7 +28,7 @@ import {
 // === Configuración ===
 const LICENSE_FILE_NAME = 'license.key';
 const CHECK_FILE_NAME = 'license-check.json';
-const TRIAL_DAYS = 15;
+const TRIAL_DAYS = 10;
 const SECRET_KEY = 'StockPOS2024SecretKey!@#$'; // sólo para trial (best effort)
 const FIREBASE_PROJECT_ID = 'stockpos-licenses';
 const FIREBASE_API_KEY = 'AIzaSyCM5xlgHsLT5kmLQmjKsdSdwFWOHDHuLOc';

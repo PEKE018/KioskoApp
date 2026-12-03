@@ -165,7 +165,7 @@ Estructura:
 
 | Tipo | Características | Uso Recomendado |
 |------|-----------------|-----------------|
-| trial | POS, Stock, Clientes | Evaluación (15 días) |
+| trial | POS, Stock, Clientes | Evaluación (10 días) |
 | basic | + Backup | Kiosco pequeño |
 | pro | + Reportes, Multi-usuario | Kiosco mediano |
 | enterprise | + Multi-sucursal, API | Cadena de kioscos |

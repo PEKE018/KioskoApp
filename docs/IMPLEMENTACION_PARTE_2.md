@@ -72,7 +72,7 @@ Se eligió el enfoque **híbrido Ed25519 + Firebase**:
 
 - Validación local con Ed25519 (clave pública embebida). Funciona sin internet (crítico para POS).
 - Phone-home a Firestore cada 7 días sólo para revocación/no-pago, con gracia offline de 30 días.
-- Trial de 15 días generado localmente (best effort).
+- Trial de 10 días generado localmente (best effort).
 - Panel de gestión = consola de Firebase (gratis) o app web separada.
 
 Costo: $0 con el free tier de Firebase (validación local + phone-home infrecuente = <0,3% del

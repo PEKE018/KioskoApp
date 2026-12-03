@@ -19,6 +19,7 @@ import {
   FiSun,
   FiMoon,
   FiMonitor,
+  FiKey,
 } from 'react-icons/fi';
 import {
   clearPendingUpdate,
@@ -40,7 +41,7 @@ interface AppConfig {
   showUnitsPerBox: boolean;
 }
 
-type TabType = 'appearance' | 'business' | 'security' | 'about';
+type TabType = 'appearance' | 'business' | 'security' | 'license' | 'about';
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabType>('appearance');
@@ -74,6 +75,25 @@ export default function SettingsPage() {
   const [downloadProgress, setDownloadProgress] = useState<number>(0);
   const [currentVersion, setCurrentVersion] = useState<string>('1.0.0');
 
+  // Estado de licencia
+  const [licenseInfo, setLicenseInfo] = useState<{
+    isValid: boolean;
+    type: string;
+    daysRemaining: number | null;
+    email: string | null;
+    features: string[];
+    message: string;
+    blocked: boolean;
+    dueDate: string | null;
+    daysUntilDue: number | null;
+    paymentStatus: 'paid' | 'unpaid' | null;
+    paymentWarning: string | null;
+  } | null>(null);
+  const [machineId, setMachineId] = useState<string>('');
+  const [licenseKeyInput, setLicenseKeyInput] = useState<string>('');
+  const [licenseMessage, setLicenseMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [loadingLicense, setLoadingLicense] = useState<boolean>(false);
+
   const user = useAuthStore((state) => state.user);
 
   // Cargar configuración al iniciar
@@ -102,6 +122,25 @@ export default function SettingsPage() {
       }
     };
     loadSettings();
+  }, []);
+
+  // Cargar info de licencia y machine ID
+  useEffect(() => {
+    const loadLicense = async () => {
+      try {
+        const info = await window.api.license.getInfo() as { success: boolean; data?: typeof licenseInfo };
+        if (info.success && info.data) setLicenseInfo(info.data);
+        const mid = await window.api.license.getMachineId() as { success?: boolean; machineId?: string; data?: string } | string;
+        if (typeof mid === 'string') setMachineId(mid);
+        else if (mid && typeof mid === 'object') {
+          if (typeof mid.machineId === 'string') setMachineId(mid.machineId);
+          else if (typeof mid.data === 'string') setMachineId(mid.data);
+        }
+      } catch (error) {
+        console.error('Error loading license info:', error);
+      }
+    };
+    loadLicense();
   }, []);
 
   // Cargar versión y listeners de actualizaciones
@@ -275,8 +314,34 @@ export default function SettingsPage() {
     setTimeout(() => setMessage(null), 3000);
   };
 
+  const handleActivateLicense = async () => {
+    if (!licenseKeyInput.trim()) {
+      setLicenseMessage({ type: 'error', text: 'Pegue la clave de licencia' });
+      return;
+    }
+    setLoadingLicense(true);
+    setLicenseMessage(null);
+    try {
+      const result = await window.api.license.activate(licenseKeyInput.trim()) as { success: boolean; error?: string; message?: string };
+      if (result.success) {
+        setLicenseMessage({ type: 'success', text: result.message || 'Licencia activada correctamente' });
+        setLicenseKeyInput('');
+        const info = await window.api.license.getInfo() as { success: boolean; data?: typeof licenseInfo };
+        if (info.success && info.data) setLicenseInfo(info.data);
+      } else {
+        setLicenseMessage({ type: 'error', text: result.error || result.message || 'Error al activar' });
+      }
+    } catch {
+      setLicenseMessage({ type: 'error', text: 'Error de conexión' });
+    } finally {
+      setLoadingLicense(false);
+      setTimeout(() => setLicenseMessage(null), 4000);
+    }
+  };
+
   const tabs = [
     { id: 'appearance' as const, label: 'Apariencia', icon: FiDroplet },
+    { id: 'license' as const, label: 'Licencia', icon: FiKey },
     { id: 'business' as const, label: 'Negocio', icon: FiHome },
     { id: 'security' as const, label: 'Seguridad', icon: FiShield },
     { id: 'about' as const, label: 'Acerca de', icon: FiInfo },
@@ -685,6 +750,116 @@ export default function SettingsPage() {
                     Actualizar Contraseña
                   </button>
                 </form>
+              </section>
+            </div>
+          )}
+
+          {/* ===== TAB LICENCIA ===== */}
+          {activeTab === 'license' && (
+            <div className="space-y-6 max-w-3xl">
+              {/* Machine ID */}
+              <section className="bg-app-card border border-app-border rounded-2xl p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-10 h-10 rounded-xl bg-primary-500/20 flex items-center justify-center">
+                    <FiKey className="text-primary-400" size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-lg">ID de Máquina</h3>
+                    <p className="text-sm text-app-muted">Se usa para vincular la licencia a este equipo</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 px-3 py-2 bg-app-bg rounded-lg border border-app-border font-mono text-sm break-all">
+                    {machineId || 'Cargando...'}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => { if (machineId) navigator.clipboard?.writeText(machineId); }}
+                    className="btn-secondary px-3 py-2 text-sm"
+                  >
+                    Copiar
+                  </button>
+                </div>
+              </section>
+
+              {/* Estado actual */}
+              <section className="bg-app-card border border-app-border rounded-2xl p-6">
+                <h3 className="font-semibold text-lg mb-4">Estado de la Licencia</h3>
+                {licenseInfo ? (
+                  <div className="space-y-3 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-app-muted">Estado</span>
+                      <span className={licenseInfo.isValid ? 'text-stock-ok font-medium' : 'text-stock-critical font-medium'}>
+                        {licenseInfo.isValid ? 'Válida' : 'Inválida / Sin licencia'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-app-muted">Tipo</span>
+                      <span className="font-medium capitalize">{licenseInfo.type || '-'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-app-muted">Email</span>
+                      <span>{licenseInfo.email || '-'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-app-muted">Días restantes</span>
+                      <span>{licenseInfo.daysRemaining != null ? licenseInfo.daysRemaining : 'Perpetua'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-app-muted">Funciones</span>
+                      <span className="text-right">{licenseInfo.features?.length ? licenseInfo.features.join(', ') : '-'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-app-muted">Bloqueado</span>
+                      <span className={licenseInfo.blocked ? 'text-stock-critical font-medium' : 'text-app-muted'}>
+                        {licenseInfo.blocked ? 'Sí' : 'No'}
+                      </span>
+                    </div>
+                    {licenseInfo.paymentWarning && (
+                      <div className="mt-2 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg text-yellow-300 text-xs">
+                        {licenseInfo.paymentWarning}
+                      </div>
+                    )}
+                    <p className="text-xs text-app-muted pt-2 border-t border-app-border mt-3">{licenseInfo.message}</p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-app-muted">Cargando información...</p>
+                )}
+              </section>
+
+              {/* Activar licencia */}
+              <section className="bg-app-card border border-app-border rounded-2xl p-6">
+                <h3 className="font-semibold text-lg mb-2">Activar Licencia</h3>
+                <p className="text-sm text-app-muted mb-4">
+                  Pegue la clave de licencia que le entregó el proveedor. Se vinculará a este equipo.
+                </p>
+                {licenseMessage && (
+                  <div
+                    className={`mb-4 p-3 rounded-lg text-sm ${
+                      licenseMessage.type === 'success'
+                        ? 'bg-stock-ok/20 border border-stock-ok/30 text-stock-ok'
+                        : 'bg-stock-critical/20 border border-stock-critical/30 text-stock-critical'
+                    }`}
+                  >
+                    {licenseMessage.text}
+                  </div>
+                )}
+                <textarea
+                  value={licenseKeyInput}
+                  onChange={(e) => setLicenseKeyInput(e.target.value)}
+                  placeholder="Pegue aquí la clave de licencia (una sola línea)"
+                  className="input w-full font-mono text-xs min-h-[80px]"
+                  rows={3}
+                />
+                <button
+                  type="button"
+                  onClick={handleActivateLicense}
+                  disabled={loadingLicense || !licenseKeyInput.trim()}
+                  className="btn-primary flex items-center gap-2 mt-3 px-6 py-2.5 disabled:opacity-50"
+                >
+                  <FiKey size={16} />
+                  {loadingLicense ? 'Activando...' : 'Activar'}
+                </button>
               </section>
             </div>
           )}

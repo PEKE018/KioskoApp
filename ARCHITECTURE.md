@@ -257,7 +257,7 @@ Diseño híbrido Ed25519 + Firebase:
   Sin firma válida no se acepta: no se puede generar licencias aunque se decompile la app.
 - **Phone-home a Firestore cada 7 días** sólo para revocación/no-pago, con gracia offline de
   30 días. La validación principal es local: la app funciona sin internet (crítico para POS).
-- **Trial de 15 días** generado localmente (best effort, no es el foco de seguridad).
+- **Trial de 10 días** generado localmente (best effort, no es el foco de seguridad).
 - **Revocación:** cambiar `status` a `revoked` en la consola de Firebase. El cliente lo
   detecta en el siguiente phone-home (≤7 días) y la app se bloquea.
 - **Panel de gestión:** la consola de Firebase (gratis) o una app web separada que consulte

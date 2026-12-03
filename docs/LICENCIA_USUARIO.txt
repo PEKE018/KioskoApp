@@ -38,7 +38,7 @@ que puedan surgir del uso del software.
 
 6. PERÍODO DE PRUEBA
 --------------------
-El software incluye un período de prueba de 15 días con funcionalidad
+El software incluye un período de prueba de 10 días con funcionalidad
 completa. Después de este período, se requiere una licencia válida.
 
 7. ACTUALIZACIONES

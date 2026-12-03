@@ -13,7 +13,8 @@
  * pegue en "Activar licencia".
  *
  * Opcionalmente registra la licencia en Firestore si se pasan FIREBASE_PROJECT_ID,
- * FIREBASE_API_KEY y --register.
+ * FIREBASE_API_KEY y --register. Para cumplir las reglas (solo admins escriben),
+ * defina tambien FIREBASE_ADMIN_EMAIL + FIREBASE_ADMIN_PASSWORD (o FIREBASE_ID_TOKEN).
  */
 
 const fs = require('fs');
@@ -115,8 +116,31 @@ if (register) {
     console.error('Para --register, defina FIREBASE_PROJECT_ID y FIREBASE_API_KEY en el entorno.');
     process.exit(1);
   }
+  if (!process.env.FIREBASE_ID_TOKEN && !(process.env.FIREBASE_ADMIN_EMAIL && process.env.FIREBASE_ADMIN_PASSWORD)) {
+    console.warn('Aviso: sin FIREBASE_ADMIN_EMAIL/PASSWORD (o FIREBASE_ID_TOKEN), el registro puede fallar con 403 por las reglas de Firestore.');
+  }
   (async () => {
     try {
+      // Autenticar como admin para cumplir las reglas de Firestore (licenses solo escribible por admins)
+      let idToken = process.env.FIREBASE_ID_TOKEN || null;
+      if (!idToken) {
+        const adminEmail = process.env.FIREBASE_ADMIN_EMAIL;
+        const adminPassword = process.env.FIREBASE_ADMIN_PASSWORD;
+        if (adminEmail && adminPassword) {
+          const signInUrl = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`;
+          const signInRes = await fetch(signInUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: adminEmail, password: adminPassword, returnSecureToken: true }),
+          });
+          if (!signInRes.ok) {
+            console.error('Error autenticando admin:', signInRes.status, await signInRes.text());
+            process.exit(1);
+          }
+          const signInData = await signInRes.json();
+          idToken = signInData.idToken;
+        }
+      }
       const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/licenses/${licenseId}?key=${apiKey}`;
       const body = {
         fields: {
@@ -133,9 +157,11 @@ if (register) {
           plan: { stringValue: plan },
         },
       };
+      const headers = { 'Content-Type': 'application/json' };
+      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
       const res = await fetch(url, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body),
       });
       if (!res.ok) {

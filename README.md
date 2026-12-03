@@ -64,7 +64,7 @@ Funciona **100% offline** — todos los datos se guardan localmente con backup a
 | 10 | **Configuración** | Datos del negocio, impresora, apariencia, sesión |
 | 11 | **Backup** | Copias automáticas y manuales, exportar e importar |
 | 12 | **Actualizaciones** | Sistema de actualización automática integrado |
-| 13 | **Licencias** | Trial de 15 días gratuito, activación por clave de máquina |
+| 13 | **Licencias** | Trial de 10 días gratuito, activación por clave de máquina |
 
 ---
 
@@ -109,7 +109,7 @@ Funciona **100% offline** — todos los datos se guardan localmente con backup a
 | Modo oscuro / claro / automático | ✅ | Configurable desde ajustes |
 | Color de acento personalizable | ✅ | Personalización visual del sistema |
 | Funciona sin internet | ✅ | 100% offline, datos guardados en la PC |
-| Trial gratuito 15 días | ✅ | Sin tarjeta, sin datos, sin compromiso |
+| Trial gratuito 10 días | ✅ | Sin tarjeta, sin datos, sin compromiso |
 
 ---
 
@@ -157,7 +157,7 @@ Funciona **100% offline** — todos los datos se guardan localmente con backup a
 3. Seguí el asistente de configuración inicial
 4. Ingresá con las credenciales iniciales (se muestran al finalizar la instalación)
 
-> El sistema incluye **15 días de prueba gratuita** sin necesidad de registrarse.
+> El sistema incluye **10 días de prueba gratuita** sin necesidad de registrarse.
 
 ### Para desarrollo
 
@@ -183,13 +183,13 @@ npm run package
 
 ## 🔑 Licencia y activación
 
-El sistema incluye un **período de prueba gratuito de 15 días** con todas las funciones disponibles.
+El sistema incluye un **período de prueba gratuito de 10 días** con todas las funciones disponibles.
 
 Para activar una licencia permanente se requiere la **clave de máquina** (generada automáticamente en `Configuración → Licencia`). La licencia queda vinculada al hardware del equipo.
 
 | Tipo | Incluye |
 |------|---------|
-| **Trial** | POS, Stock, Clientes — 15 días |
+| **Trial** | POS, Stock, Clientes — 10 días |
 | **Básica** | Todo el trial + Backup, Reportes, Multiusuario |
 | **Pro** | Todo lo anterior + Reportes avanzados y personalización |
 | **Enterprise** | Todo Pro + Multi-sucursal, API |

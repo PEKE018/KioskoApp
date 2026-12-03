@@ -346,7 +346,7 @@ usted puede abrir la suya sin cerrar la de esa persona.
 ## 14. Licencias
 
 ### Período de prueba
-- La aplicación incluye 15 días de prueba gratuita
+- La aplicación incluye 10 días de prueba gratuita
 - Durante este período, todas las funciones están disponibles
 
 ### Activar licencia
