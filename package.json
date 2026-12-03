@@ -68,6 +68,7 @@
     "appId": "com.stockpos.desktop",
     "productName": "StockPOS",
     "asar": false,
+    "artifactName": "${productName}-Setup-${version}.${ext}",
     "directories": {
       "output": "release"
     },
