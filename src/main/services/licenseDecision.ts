@@ -38,6 +38,8 @@ export interface LicenseDecision {
   daysUntilDue: number | null;
   paymentStatus: 'paid' | 'unpaid' | null;
   paymentWarning: string | null;
+  // Condición de pago: 'perpetual' = compra única, sin avisos de pago pendiente
+  plan: 'subscription' | 'perpetual' | null;
 }
 
 export const PHONE_HOME_INTERVAL_DAYS = 7;
@@ -115,16 +117,18 @@ export function decideLicenseStatus(input: {
   dueDate?: string | null;
   blocked?: boolean;
   paymentStatus?: 'paid' | 'unpaid' | null;
+  plan?: 'subscription' | 'perpetual' | null;
 }): LicenseDecision {
   const intervalDays = input.phoneHomeIntervalDays ?? PHONE_HOME_INTERVAL_DAYS;
   const graceDays = input.graceDays ?? GRACE_DAYS;
 
+  const plan = input.plan ?? null;
   const dueDate = input.dueDate ?? null;
   const blocked = input.blocked === true;
   const paymentStatus = input.paymentStatus ?? null;
   const due = daysUntilDue(dueDate, input.now);
 
-  const paymentDefaults = { blocked: false, dueDate, daysUntilDue: due, paymentStatus, paymentWarning: null as string | null };
+  const paymentDefaults = { blocked: false, dueDate, daysUntilDue: due, paymentStatus, paymentWarning: null as string | null, plan };
 
   // Sin token o token inválido → sin licencia
   if (!input.parsed) {
@@ -240,11 +244,12 @@ export function decideLicenseStatus(input: {
       daysUntilDue: due,
       paymentStatus,
       paymentWarning: null,
+      plan,
     };
   }
 
-  // 2) Fecha límite de pago vencida
-  if (due !== null && due <= 0) {
+  // 2) Fecha límite de pago vencida (ignorar si el plan es perpetuo)
+  if (due !== null && due <= 0 && plan !== 'perpetual') {
     return {
       valid: false,
       type: payload.type,
@@ -259,15 +264,16 @@ export function decideLicenseStatus(input: {
       daysUntilDue: 0,
       paymentStatus,
       paymentWarning: null,
+      plan,
     };
   }
 
   // 3) Aviso de pago próximo
   let paymentWarning: string | null = null;
-  if (due !== null && due > 0 && due <= 7) {
+  if (plan !== 'perpetual' && due !== null && due > 0 && due <= 7) {
     paymentWarning = `Debés abonar dentro de ${due} día${due === 1 ? '' : 's'}.`;
   }
-  if (paymentStatus === 'unpaid' && !paymentWarning) {
+  if (plan !== 'perpetual' && paymentStatus === 'unpaid' && !paymentWarning) {
     paymentWarning = 'Pago pendiente. Regularice su situación.';
   }
 
@@ -292,5 +298,6 @@ export function decideLicenseStatus(input: {
     daysUntilDue: due,
     paymentStatus,
     paymentWarning,
+    plan,
   };
 }

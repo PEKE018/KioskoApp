@@ -111,6 +111,7 @@ declare global {
             paymentStatus: 'paid' | 'unpaid' | null;
             paymentWarning: string | null;
             paymentUrl: string | null;
+            plan: 'subscription' | 'perpetual' | null;
           };
         }>;
         hasFeature: (feature: string) => Promise<unknown>;

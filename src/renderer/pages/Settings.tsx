@@ -88,6 +88,7 @@ export default function SettingsPage() {
     daysUntilDue: number | null;
     paymentStatus: 'paid' | 'unpaid' | null;
     paymentWarning: string | null;
+    plan: 'subscription' | 'perpetual' | null;
   } | null>(null);
   const [machineId, setMachineId] = useState<string>('');
   const [licenseKeyInput, setLicenseKeyInput] = useState<string>('');
@@ -813,6 +814,12 @@ export default function SettingsPage() {
                       <span className="text-app-muted">Bloqueado</span>
                       <span className={licenseInfo.blocked ? 'text-stock-critical font-medium' : 'text-app-muted'}>
                         {licenseInfo.blocked ? 'Sí' : 'No'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-app-muted">Plan</span>
+                      <span className="font-medium capitalize">
+                        {licenseInfo.plan === 'perpetual' ? 'Perpetuo (compra única)' : (licenseInfo.plan === 'subscription' ? 'Suscripción' : '-')}
                       </span>
                     </div>
                     {licenseInfo.paymentWarning && (

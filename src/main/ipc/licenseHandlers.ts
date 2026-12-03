@@ -61,6 +61,8 @@ interface LicenseInfo {
   paymentStatus: 'paid' | 'unpaid' | null;
   paymentWarning: string | null;
   paymentUrl: string | null;
+  // Condición de pago: 'perpetual' = compra única
+  plan: 'subscription' | 'perpetual' | null;
 }
 
 // === Machine ID ===
@@ -176,12 +178,13 @@ interface CheckState {
   blocked: boolean;
   paymentStatus: 'paid' | 'unpaid' | null;
   paymentUrl: string | null;
+  plan: 'subscription' | 'perpetual' | null;
 }
 
 function loadCheckState(): CheckState {
   try {
     const filePath = getCheckFilePath();
-    if (!fs.existsSync(filePath)) return { lastOnlineCheck: null, revoked: false, dueDate: null, blocked: false, paymentStatus: null, paymentUrl: null };
+    if (!fs.existsSync(filePath)) return { lastOnlineCheck: null, revoked: false, dueDate: null, blocked: false, paymentStatus: null, paymentUrl: null, plan: null };
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     return {
@@ -191,9 +194,10 @@ function loadCheckState(): CheckState {
       blocked: parsed.blocked === true,
       paymentStatus: parsed.paymentStatus === 'paid' || parsed.paymentStatus === 'unpaid' ? parsed.paymentStatus : null,
       paymentUrl: typeof parsed.paymentUrl === 'string' ? parsed.paymentUrl : null,
+      plan: parsed.plan === 'perpetual' || parsed.plan === 'subscription' ? parsed.plan : null,
     };
   } catch {
-    return { lastOnlineCheck: null, revoked: false, dueDate: null, blocked: false, paymentStatus: null, paymentUrl: null };
+    return { lastOnlineCheck: null, revoked: false, dueDate: null, blocked: false, paymentStatus: null, paymentUrl: null, plan: null };
   }
 }
 
@@ -213,9 +217,10 @@ interface PhoneHomeData {
   blocked: boolean;
   paymentStatus: 'paid' | 'unpaid' | null;
   paymentUrl: string | null;
+  plan: 'subscription' | 'perpetual' | null;
 }
 
-const EMPTY_PHONE_HOME: PhoneHomeData = { status: 'unreachable', dueDate: null, blocked: false, paymentStatus: null, paymentUrl: null };
+const EMPTY_PHONE_HOME: PhoneHomeData = { status: 'unreachable', dueDate: null, blocked: false, paymentStatus: null, paymentUrl: null, plan: null };
 
 async function checkRevocation(licenseId: string): Promise<PhoneHomeData> {
   if (FIREBASE_PROJECT_ID.startsWith('REPLACE_') || FIREBASE_API_KEY.startsWith('REPLACE_')) {
@@ -230,7 +235,7 @@ async function checkRevocation(licenseId: string): Promise<PhoneHomeData> {
     clearTimeout(timeout);
 
     if (res.status === 404) {
-      return { status: 'revoked', dueDate: null, blocked: true, paymentStatus: 'unpaid', paymentUrl: null };
+      return { status: 'revoked', dueDate: null, blocked: true, paymentStatus: 'unpaid', paymentUrl: null, plan: null };
     }
     if (!res.ok) {
       logger.warn('License', `Phone-home HTTP ${res.status}`);
@@ -243,6 +248,9 @@ async function checkRevocation(licenseId: string): Promise<PhoneHomeData> {
     const blocked = f?.blocked?.booleanValue === true;
     const paymentStatus = f?.paymentStatus?.stringValue === 'paid' || f?.paymentStatus?.stringValue === 'unpaid'
       ? f.paymentStatus.stringValue
+      : null;
+    const plan = f?.plan?.stringValue === 'perpetual' || f?.plan?.stringValue === 'subscription'
+      ? f.plan.stringValue
       : null;
 
     // Leer link de pago desde config/payment (best effort)
@@ -264,7 +272,7 @@ async function checkRevocation(licenseId: string): Promise<PhoneHomeData> {
       logger.warn('License', 'No se pudo leer config/payment', cfgErr);
     }
 
-    return { status, dueDate, blocked, paymentStatus, paymentUrl };
+    return { status, dueDate, blocked, paymentStatus, paymentUrl, plan };
   } catch (error) {
     logger.warn('License', 'Phone-home falló (sin conexión?)', error);
     return { ...EMPTY_PHONE_HOME, status: 'unreachable' };
@@ -295,6 +303,7 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
     let dueDate: string | null = checkState.dueDate;
     let blocked: boolean = checkState.blocked;
     let paymentStatus: 'paid' | 'unpaid' | null = checkState.paymentStatus;
+    let plan: 'subscription' | 'perpetual' | null = checkState.plan;
     paymentUrl = checkState.paymentUrl;
 
     if (phNeeded) {
@@ -303,20 +312,22 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
       dueDate = phData.dueDate;
       blocked = phData.blocked;
       paymentStatus = phData.paymentStatus;
+      plan = phData.plan;
       if (phData.paymentUrl) paymentUrl = phData.paymentUrl;
       // Actualizar estado local
       if (phData.status === 'active') {
-        saveCheckState({ lastOnlineCheck: now.toISOString(), revoked: false, dueDate, blocked, paymentStatus, paymentUrl });
+        saveCheckState({ lastOnlineCheck: now.toISOString(), revoked: false, dueDate, blocked, paymentStatus, paymentUrl, plan });
       } else if (phData.status === 'revoked') {
-        saveCheckState({ lastOnlineCheck: now.toISOString(), revoked: true, dueDate, blocked, paymentStatus, paymentUrl });
+        saveCheckState({ lastOnlineCheck: now.toISOString(), revoked: true, dueDate, blocked, paymentStatus, paymentUrl, plan });
       } else {
         // unreachable: mantener datos cacheados (no sobrescribir con null)
         // Si no había check previo (primera activación offline), iniciar la gracia ahora
         const newLastCheck = checkState.lastOnlineCheck ?? now.toISOString();
-        saveCheckState({ lastOnlineCheck: newLastCheck, revoked: checkState.revoked, dueDate: checkState.dueDate, blocked: checkState.blocked, paymentStatus: checkState.paymentStatus, paymentUrl: checkState.paymentUrl });
+        saveCheckState({ lastOnlineCheck: newLastCheck, revoked: checkState.revoked, dueDate: checkState.dueDate, blocked: checkState.blocked, paymentStatus: checkState.paymentStatus, paymentUrl: checkState.paymentUrl, plan: checkState.plan });
         dueDate = checkState.dueDate;
         blocked = checkState.blocked;
         paymentStatus = checkState.paymentStatus;
+        plan = checkState.plan;
         paymentUrl = checkState.paymentUrl;
         if (!lastCheck) {
           lastCheck = new Date(newLastCheck);
@@ -342,13 +353,14 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
       dueDate,
       blocked,
       paymentStatus,
+      plan,
     });
 
     if (decision.revoked) {
-      saveCheckState({ lastOnlineCheck: now.toISOString(), revoked: true, dueDate, blocked, paymentStatus, paymentUrl });
+      saveCheckState({ lastOnlineCheck: now.toISOString(), revoked: true, dueDate, blocked, paymentStatus, paymentUrl, plan });
     }
     if (decision.blocked) {
-      saveCheckState({ lastOnlineCheck: checkState.lastOnlineCheck, revoked: checkState.revoked, dueDate, blocked: true, paymentStatus, paymentUrl });
+      saveCheckState({ lastOnlineCheck: checkState.lastOnlineCheck, revoked: checkState.revoked, dueDate, blocked: true, paymentStatus, paymentUrl, plan });
     }
 
     return {
@@ -364,6 +376,7 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
       paymentStatus: decision.paymentStatus,
       paymentWarning: decision.paymentWarning,
       paymentUrl,
+      plan: decision.plan,
     };
   }
 
@@ -387,6 +400,7 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
           paymentStatus: null,
           paymentWarning: null,
       paymentUrl,
+      plan: null,
         };
       }
       // Verificar expiración
@@ -410,6 +424,7 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
             paymentStatus: null,
             paymentWarning: null,
       paymentUrl,
+      plan: null,
           };
         }
         return {
@@ -427,6 +442,7 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
           paymentStatus: null,
           paymentWarning: null,
       paymentUrl,
+      plan: null,
         };
       }
       // Perpetua
@@ -443,6 +459,7 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
         paymentStatus: null,
         paymentWarning: null,
       paymentUrl,
+      plan: null,
       };
     }
   }
@@ -463,6 +480,7 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
     paymentStatus: null,
     paymentWarning: null,
       paymentUrl,
+      plan: null,
   };
 }
 
@@ -488,7 +506,7 @@ function activateLicense(licenseKey: string): { success: boolean; error?: string
     }
     saveLicenseFile(licenseKey);
     // Resetear check state para forzar phone-home
-    saveCheckState({ lastOnlineCheck: null, revoked: false, dueDate: null, blocked: false, paymentStatus: null, paymentUrl: null });
+    saveCheckState({ lastOnlineCheck: null, revoked: false, dueDate: null, blocked: false, paymentStatus: null, paymentUrl: null, plan: null });
     // validateLicense es async; la llamamos sin await aquí (el renderer puede re-validar)
     const info = {
       isValid: true,
@@ -503,6 +521,7 @@ function activateLicense(licenseKey: string): { success: boolean; error?: string
       paymentStatus: null,
       paymentWarning: null,
       paymentUrl: null,
+      plan: null,
     };
     logger.info('License', `Licencia activada: ${parsed.payload.type}`, { email: parsed.payload.email });
     return { success: true, info: info as LicenseInfo };
@@ -547,10 +566,10 @@ function getLicenseInfo(): LicenseInfo {
   if (parsed) {
     const sigValid = verifyEd25519(parsed.rawPayloadB64, parsed.signatureB64);
     if (!sigValid) {
-      return { isValid: false, type: 'none', daysRemaining: 0, email: null, features: [], message: 'Firma inválida', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+      return { isValid: false, type: 'none', daysRemaining: 0, email: null, features: [], message: 'Firma inválida', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
     }
     if (parsed.payload.machineId !== machineId && parsed.payload.machineId !== 'ANY') {
-      return { isValid: false, type: 'none', daysRemaining: 0, email: parsed.payload.email, features: [], message: 'Máquina no coincide', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+      return { isValid: false, type: 'none', daysRemaining: 0, email: parsed.payload.email, features: [], message: 'Máquina no coincide', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
     }
     const now = new Date();
     const expiresAt = parsed.payload.expiresAt;
@@ -558,32 +577,32 @@ function getLicenseInfo(): LicenseInfo {
       const expiry = new Date(expiresAt);
       const days = Math.ceil((expiry.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
       if (days <= 0) {
-        return { isValid: false, type: parsed.payload.type, daysRemaining: 0, email: parsed.payload.email, features: [], message: 'Licencia expirada', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+        return { isValid: false, type: parsed.payload.type, daysRemaining: 0, email: parsed.payload.email, features: [], message: 'Licencia expirada', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
       }
-      return { isValid: true, type: parsed.payload.type, daysRemaining: days, email: parsed.payload.email, features: parsed.payload.features, message: `Licencia ${parsed.payload.type}: ${days} días`, blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+      return { isValid: true, type: parsed.payload.type, daysRemaining: days, email: parsed.payload.email, features: parsed.payload.features, message: `Licencia ${parsed.payload.type}: ${days} días`, blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
     }
-    return { isValid: true, type: parsed.payload.type, daysRemaining: null, email: parsed.payload.email, features: parsed.payload.features, message: `Licencia ${parsed.payload.type} activa`, blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+    return { isValid: true, type: parsed.payload.type, daysRemaining: null, email: parsed.payload.email, features: parsed.payload.features, message: `Licencia ${parsed.payload.type} activa`, blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
   }
   // Trial AES
   if (token) {
     const data = decryptLicense(token);
     if (data) {
       if (data.machineId !== machineId) {
-        return { isValid: false, type: 'none', daysRemaining: 0, email: data.email, features: [], message: 'Máquina no coincide', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+        return { isValid: false, type: 'none', daysRemaining: 0, email: data.email, features: [], message: 'Máquina no coincide', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
       }
       if (data.expiresAt) {
         const now = new Date();
         const expiry = new Date(data.expiresAt);
         const days = Math.ceil((expiry.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
         if (days <= 0) {
-          return { isValid: false, type: data.type, daysRemaining: 0, email: data.email, features: [], message: 'Licencia expirada', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+          return { isValid: false, type: data.type, daysRemaining: 0, email: data.email, features: [], message: 'Licencia expirada', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
         }
-        return { isValid: true, type: data.type, daysRemaining: days, email: data.email, features: data.features, message: `Licencia ${data.type}: ${days} días`, blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+        return { isValid: true, type: data.type, daysRemaining: days, email: data.email, features: data.features, message: `Licencia ${data.type}: ${days} días`, blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
       }
-      return { isValid: true, type: data.type, daysRemaining: null, email: data.email, features: data.features, message: `Licencia ${data.type} activa`, blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+      return { isValid: true, type: data.type, daysRemaining: null, email: data.email, features: data.features, message: `Licencia ${data.type} activa`, blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
     }
   }
-  return { isValid: false, type: 'none', daysRemaining: 0, email: null, features: [], message: 'Sin licencia', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl };
+  return { isValid: false, type: 'none', daysRemaining: 0, email: null, features: [], message: 'Sin licencia', blocked: checkState.blocked, dueDate: cachedDue, daysUntilDue: cachedDaysUntilDue, paymentStatus: checkState.paymentStatus, paymentWarning: null, paymentUrl: checkState.paymentUrl, plan: checkState.plan };
 }
 
 function hasFeature(feature: string): boolean {
