@@ -126,7 +126,7 @@ contextBridge.exposeInMainWorld('api', {
     getDir: () => ipcRenderer.invoke('backup:getDir'),
   },
 
-  // === LICENCIA ===
+    // === LICENCIA ===
   license: {
     validate: () => ipcRenderer.invoke('license:validate'),
     activate: (licenseKey: string) => ipcRenderer.invoke('license:activate', licenseKey),
@@ -134,6 +134,12 @@ contextBridge.exposeInMainWorld('api', {
     hasFeature: (feature: string) => ipcRenderer.invoke('license:hasFeature', feature),
     getMachineId: () => ipcRenderer.invoke('license:getMachineId'),
   },
+
+  // === APP ===
+  app: {
+    openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url),
+    quit: () => ipcRenderer.invoke('app:quit'),
+  },
 
   // === ACTUALIZACIONES ===
   updater: {

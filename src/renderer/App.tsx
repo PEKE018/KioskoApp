@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
+import LicenseBlockScreen from './components/LicenseBlockScreen';
 import { useAuthStore } from './stores/authStore';
 import Layout from './components/layout/Layout';
 import LoginPage from './pages/Login';
@@ -41,6 +42,8 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   const checkSession = useAuthStore((state) => state.checkSession);
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [licenseBlocked, setLicenseBlocked] = useState<{ message: string; paymentWarning?: string | null; daysUntilDue?: number | null } | null>(null);
+  const [licenseWarning, setLicenseWarning] = useState<string | null>(null);
 
   // Verificar si necesita setup inicial
   useEffect(() => {
@@ -83,6 +86,41 @@ export default function App() {
     checkSession();
   }, [checkSession]);
 
+  // Verificar licencia (bloqueo por pago / aviso)
+  useEffect(() => {
+    const checkLicense = async () => {
+      try {
+        const result = await window.api.license.getInfo() as {
+          success: boolean;
+          data?: {
+            isValid: boolean;
+            blocked: boolean;
+            message: string;
+            paymentWarning: string | null;
+            daysUntilDue: number | null;
+            dueDate: string | null;
+          };
+        };
+        if (result.success && result.data) {
+          const d = result.data;
+          const isDueExpired = d.dueDate ? new Date(d.dueDate).getTime() < Date.now() : false;
+          if (d.blocked || isDueExpired || !d.isValid) {
+            setLicenseBlocked({
+              message: d.message || 'Sistema bloqueado. Regularice su situación.',
+              paymentWarning: d.paymentWarning,
+              daysUntilDue: d.daysUntilDue,
+            });
+          } else if (d.paymentWarning) {
+            setLicenseWarning(d.paymentWarning);
+          }
+        }
+      } catch {
+        // No bloquear si falla la verificación
+      }
+    };
+    checkLicense();
+  }, []);
+
   // Mostrar loading mientras verifica
   if (needsSetup === null) {
     return (
@@ -92,12 +130,35 @@ export default function App() {
     );
   }
 
-  // Mostrar Setup si es necesario
+    // Mostrar Setup si es necesario
   if (needsSetup) {
     return <SetupPage onComplete={() => setNeedsSetup(false)} />;
   }
 
+  // Bloqueo por licencia/pago
+  if (licenseBlocked) {
+    return (
+      <LicenseBlockScreen
+        message={licenseBlocked.message}
+        paymentWarning={licenseBlocked.paymentWarning}
+        daysUntilDue={licenseBlocked.daysUntilDue}
+      />
+    );
+  }
+
   return (
+    <>
+      {licenseWarning && (
+        <div className="fixed top-0 left-0 right-0 z-[9998] bg-yellow-500/90 text-yellow-900 text-sm font-medium px-4 py-2 text-center">
+          {licenseWarning}
+          <button
+            onClick={() => setLicenseWarning(null)}
+            className="ml-4 underline hover:no-underline"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
     <Routes>
       {/* Página de login */}
       <Route path="/login" element={<LoginPage />} />
@@ -190,5 +251,6 @@ export default function App() {
       {/* 404 - redirigir a POS */}
       <Route path="*" element={<Navigate to="/pos" replace />} />
     </Routes>
+    </>
   );
 }

@@ -147,6 +147,25 @@ async function createWindow() {
   registerLicenseHandlers();
   registerReportHandlers();
 
+  // === APP (bloqueo/pago) ===
+  ipcMain.handle('app:openExternal', async (_, url: string) => {
+    try {
+      const { shell } = require('electron');
+      if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+        return { success: false, error: 'URL inválida' };
+      }
+      await shell.openExternal(url);
+      return { success: true };
+    } catch (e) {
+      logger.error('App', 'Error abriendo URL externa', e);
+      return { success: false, error: 'No se pudo abrir el enlace' };
+    }
+  });
+  ipcMain.handle('app:quit', async () => {
+    app.quit();
+    return { success: true };
+  });
+
   // Configurar auto-updater (solo en producción)
   if (!isDev) {
     setupAutoUpdater(mainWindow);

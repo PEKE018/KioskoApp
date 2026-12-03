@@ -96,9 +96,28 @@ declare global {
       license: {
         validate: () => Promise<unknown>;
         activate: (licenseKey: string) => Promise<unknown>;
-        getInfo: () => Promise<unknown>;
+        getInfo: () => Promise<{
+          success: boolean;
+          data?: {
+            isValid: boolean;
+            type: string;
+            daysRemaining: number | null;
+            email: string | null;
+            features: string[];
+            message: string;
+            blocked: boolean;
+            dueDate: string | null;
+            daysUntilDue: number | null;
+            paymentStatus: 'paid' | 'unpaid' | null;
+            paymentWarning: string | null;
+          };
+        }>;
         hasFeature: (feature: string) => Promise<unknown>;
         getMachineId: () => Promise<unknown>;
+      };
+      app: {
+        openExternal: (url: string) => Promise<{ success: boolean; error?: string }>;
+        quit: () => Promise<{ success: boolean }>;
       };
       updater: {
         check: () => Promise<unknown>;

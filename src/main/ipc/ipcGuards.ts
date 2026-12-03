@@ -36,6 +36,8 @@ const PUBLIC_CHANNELS = new Set<string>([
   'license:getInfo',
   'license:hasFeature',
   'license:getMachineId',
+  'app:openExternal',
+  'app:quit',
   'updater:check',
   'updater:download',
   // [Fase 6 / DIST-01] `updater:install` salió de los canales públicos: es

@@ -1,12 +1,9 @@
 /**
- * Lógica pura de decisión de licencias (LIC-01, fase 7).
+ * Lógica pura de decisión de licencias (LIC-01, fase 7 + control de pagos).
  *
  * No importa electron, fs ni crypto: recibe los datos ya parseados/verificados
  * y devuelve la decisión. La verificación criptográfica (Ed25519) y el
  * phone-home (Firestore) ocurren en licenseHandlers.ts y se pasan como inputs.
- *
- * Diseño híbrido: validación local primero (funciona sin internet), phone-home
- * sólo para revocación, con período de gracia offline.
  */
 
 export interface LicensePayload {
@@ -35,6 +32,12 @@ export interface LicenseDecision {
   message: string;
   needsPhoneHome: boolean;
   revoked: boolean;
+  // Control de pagos / bloqueo remoto
+  blocked: boolean;
+  dueDate: string | null;
+  daysUntilDue: number | null;
+  paymentStatus: 'paid' | 'unpaid' | null;
+  paymentWarning: string | null;
 }
 
 export const PHONE_HOME_INTERVAL_DAYS = 7;
@@ -72,6 +75,13 @@ export function daysUntilExpiry(payload: LicensePayload, now: Date): number | nu
   return Math.ceil((expiry.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
 }
 
+export function daysUntilDue(dueDate: string | null, now: Date): number | null {
+  if (!dueDate) return null;
+  const d = new Date(dueDate);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.ceil((d.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
+}
+
 export function isMachineMatch(payload: LicensePayload, currentMachineId: string): boolean {
   return payload.machineId === currentMachineId || payload.machineId === 'ANY';
 }
@@ -79,14 +89,14 @@ export function isMachineMatch(payload: LicensePayload, currentMachineId: string
 export function needsPhoneHome(lastCheck: Date | null, now: Date, intervalDays: number): boolean {
   if (!lastCheck) return true;
   const ms = now.getTime() - lastCheck.getTime();
-  if (ms < 0) return false; // clock skew: don't phone home more often
+  if (ms < 0) return false;
   return ms >= intervalDays * 24 * 60 * 60 * 1000;
 }
 
 export function isWithinGrace(lastCheck: Date | null, now: Date, graceDays: number): boolean {
   if (!lastCheck) return false;
   const ms = now.getTime() - lastCheck.getTime();
-  if (ms < 0) return true; // clock skew: treat as within grace
+  if (ms < 0) return true;
   return ms < graceDays * 24 * 60 * 60 * 1000;
 }
 
@@ -101,9 +111,20 @@ export function decideLicenseStatus(input: {
   phoneHomeResult: PhoneHomeResult | null;
   phoneHomeIntervalDays?: number;
   graceDays?: number;
+  // Control de pagos (provienen del phone-home o del estado cacheado)
+  dueDate?: string | null;
+  blocked?: boolean;
+  paymentStatus?: 'paid' | 'unpaid' | null;
 }): LicenseDecision {
   const intervalDays = input.phoneHomeIntervalDays ?? PHONE_HOME_INTERVAL_DAYS;
   const graceDays = input.graceDays ?? GRACE_DAYS;
+
+  const dueDate = input.dueDate ?? null;
+  const blocked = input.blocked === true;
+  const paymentStatus = input.paymentStatus ?? null;
+  const due = daysUntilDue(dueDate, input.now);
+
+  const paymentDefaults = { blocked: false, dueDate, daysUntilDue: due, paymentStatus, paymentWarning: null as string | null };
 
   // Sin token o token inválido → sin licencia
   if (!input.parsed) {
@@ -116,12 +137,12 @@ export function decideLicenseStatus(input: {
       message: 'No se encontró licencia',
       needsPhoneHome: false,
       revoked: false,
+      ...paymentDefaults,
     };
   }
 
   const { payload } = input.parsed;
 
-  // Verificar firma Ed25519
   if (!input.signatureValid) {
     return {
       valid: false,
@@ -132,10 +153,10 @@ export function decideLicenseStatus(input: {
       message: 'Licencia con firma inválida',
       needsPhoneHome: false,
       revoked: false,
+      ...paymentDefaults,
     };
   }
 
-  // Verificar machine ID
   if (!isMachineMatch(payload, input.currentMachineId)) {
     return {
       valid: false,
@@ -146,10 +167,10 @@ export function decideLicenseStatus(input: {
       message: 'Licencia no válida para esta computadora',
       needsPhoneHome: false,
       revoked: false,
+      ...paymentDefaults,
     };
   }
 
-  // Verificar expiración
   if (isExpired(payload, input.now)) {
     const days = daysUntilExpiry(payload, input.now);
     return {
@@ -163,15 +184,14 @@ export function decideLicenseStatus(input: {
         : 'Licencia expirada. Por favor renueve su licencia.',
       needsPhoneHome: false,
       revoked: false,
+      ...paymentDefaults,
     };
   }
 
   const daysRemaining = daysUntilExpiry(payload, input.now);
 
-  // Determinar si necesita phone-home
   const phNeeded = needsPhoneHome(input.lastOnlineCheck, input.now, intervalDays);
 
-  // Si se hizo phone-home y el resultado es 'revoked' → bloquear
   if (input.phoneHomeResult === 'revoked') {
     return {
       valid: false,
@@ -182,12 +202,11 @@ export function decideLicenseStatus(input: {
       message: 'Licencia revocada. Contacte a soporte.',
       needsPhoneHome: false,
       revoked: true,
+      ...paymentDefaults,
+      blocked: false,
     };
   }
 
-  // Si se hizo phone-home y fue 'unreachable':
-  //   - si está dentro de la gracia → permitir
-  //   - si no → bloquear (demasiado tiempo sin verificar)
   if (input.phoneHomeResult === 'unreachable' && phNeeded) {
     if (!isWithinGrace(input.lastOnlineCheck, input.now, graceDays)) {
       return {
@@ -199,11 +218,59 @@ export function decideLicenseStatus(input: {
         message: 'No se pudo verificar la licencia (sin conexión prolongada). Conéctese a internet.',
         needsPhoneHome: true,
         revoked: false,
+        ...paymentDefaults,
       };
     }
   }
 
-  // Si phone-home fue 'active' o 'unreachable' dentro de gracia → permitir
+  // --- Control de pagos / bloqueo remoto ---
+  // 1) Bloqueo manual por el admin
+  if (blocked) {
+    return {
+      valid: false,
+      type: payload.type,
+      features: [],
+      email: payload.email,
+      daysRemaining: 0,
+      message: 'Sistema bloqueado por falta de pago. Regularice su situación para continuar.',
+      needsPhoneHome: false,
+      revoked: false,
+      blocked: true,
+      dueDate,
+      daysUntilDue: due,
+      paymentStatus,
+      paymentWarning: null,
+    };
+  }
+
+  // 2) Fecha límite de pago vencida
+  if (due !== null && due <= 0) {
+    return {
+      valid: false,
+      type: payload.type,
+      features: [],
+      email: payload.email,
+      daysRemaining: 0,
+      message: 'Pago vencido. Regularice su situación para continuar usando el sistema.',
+      needsPhoneHome: false,
+      revoked: false,
+      blocked: true,
+      dueDate,
+      daysUntilDue: 0,
+      paymentStatus,
+      paymentWarning: null,
+    };
+  }
+
+  // 3) Aviso de pago próximo
+  let paymentWarning: string | null = null;
+  if (due !== null && due > 0 && due <= 7) {
+    paymentWarning = `Debés abonar dentro de ${due} día${due === 1 ? '' : 's'}.`;
+  }
+  if (paymentStatus === 'unpaid' && !paymentWarning) {
+    paymentWarning = 'Pago pendiente. Regularice su situación.';
+  }
+
   const licenseType = payload.type;
   const msg = licenseType === 'trial'
     ? `Período de prueba: ${daysRemaining} días restantes`
@@ -220,5 +287,10 @@ export function decideLicenseStatus(input: {
     message: msg,
     needsPhoneHome: phNeeded && input.phoneHomeResult === null,
     revoked: false,
+    blocked: false,
+    dueDate,
+    daysUntilDue: due,
+    paymentStatus,
+    paymentWarning,
   };
 }

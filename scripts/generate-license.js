@@ -40,6 +40,9 @@ const email = args.email;
 const type = args.type || 'basic';
 const machineId = args.machine || 'ANY';
 const perpetual = !!args.perpetual;
+const dueDate = args.due || null;
+const plan = args.plan || (perpetual ? 'perpetual' : 'subscription');
+const blocked = !!args.blocked;
 const days = args.days ? parseInt(args.days, 10) : null;
 const keyPath = args.key || process.env.PRIV_KEY_PATH || path.join(process.cwd(), '.license-keys', 'private.pem');
 const register = !!args.register;
@@ -124,6 +127,10 @@ if (register) {
           status: { stringValue: 'active' },
           expiresAt: expiresAt ? { stringValue: expiresAt } : { nullValue: null },
           createdAt: { stringValue: now.toISOString() },
+          dueDate: dueDate ? { stringValue: new Date(dueDate).toISOString() } : { nullValue: null },
+          blocked: { booleanValue: blocked },
+          paymentStatus: { stringValue: 'unpaid' },
+          plan: { stringValue: plan },
         },
       };
       const res = await fetch(url, {
