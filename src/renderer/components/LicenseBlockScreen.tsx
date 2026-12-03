@@ -5,12 +5,17 @@ interface Props {
   paymentWarning?: string | null;
   daysUntilDue?: number | null;
   paymentUrl?: string;
+  onActivated?: () => void;
 }
 
 const DEFAULT_PAYMENT_URL = 'https://mpago.la/stockpos';
 
-export default function LicenseBlockScreen({ message, paymentWarning, daysUntilDue, paymentUrl }: Props) {
+export default function LicenseBlockScreen({ message, paymentWarning, daysUntilDue, paymentUrl, onActivated }: Props) {
   const [loading, setLoading] = useState(false);
+  const [token, setToken] = useState('');
+  const [activating, setActivating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
 
   const handlePay = async () => {
     setLoading(true);
@@ -23,6 +28,33 @@ export default function LicenseBlockScreen({ message, paymentWarning, daysUntilD
 
   const handleCancel = async () => {
     await window.api.app.quit();
+  };
+
+  const handleActivate = async () => {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      setError('Pegá tu token de licencia.');
+      return;
+    }
+    setActivating(true);
+    setError(null);
+    try {
+      const result = await window.api.license.activate(trimmed) as { success: boolean; error?: string };
+      if (result.success) {
+        setSuccess(true);
+        setToken('');
+        // Re-verificar licencia para desbloquear si corresponde
+        if (onActivated) {
+          setTimeout(() => onActivated(), 500);
+        }
+      } else {
+        setError(result.error || 'Token inválido. Verificá que sea correcto.');
+      }
+    } catch {
+      setError('Error al activar la licencia. Intentá de nuevo.');
+    } finally {
+      setActivating(false);
+    }
   };
 
   return (
@@ -39,6 +71,35 @@ export default function LicenseBlockScreen({ message, paymentWarning, daysUntilD
             )}
           </div>
         )}
+
+        {/* Activación de licencia */}
+        <div className="space-y-2 text-left">
+          <label className="block text-sm text-slate-300 font-medium">
+            ¿Ya tenés token? Ingresalo acá
+          </label>
+          <textarea
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Pegá tu token de licencia..."
+            rows={3}
+            className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"
+            disabled={activating || success}
+          />
+          {error && (
+            <p className="text-red-400 text-xs">{error}</p>
+          )}
+          {success && (
+            <p className="text-green-400 text-xs">Licencia activada. Verificando...</p>
+          )}
+          <button
+            onClick={handleActivate}
+            disabled={activating || success || !token.trim()}
+            className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg transition-colors text-sm"
+          >
+            {activating ? 'Activando...' : success ? 'Activada' : 'Activar licencia'}
+          </button>
+        </div>
+
         <div className="flex flex-col gap-3 pt-2">
           <button
             onClick={handlePay}

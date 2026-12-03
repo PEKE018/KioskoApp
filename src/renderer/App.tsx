@@ -87,38 +87,42 @@ export default function App() {
   }, [checkSession]);
 
   // Verificar licencia (bloqueo por pago / aviso)
-  useEffect(() => {
-    const checkLicense = async () => {
-      try {
-        const result = await window.api.license.getInfo() as {
-          success: boolean;
-          data?: {
-            isValid: boolean;
-            blocked: boolean;
-            message: string;
-            paymentWarning: string | null;
-            daysUntilDue: number | null;
-            dueDate: string | null;
-          };
+  const runLicenseCheck = async () => {
+    try {
+      const result = await window.api.license.getInfo() as {
+        success: boolean;
+        data?: {
+          isValid: boolean;
+          blocked: boolean;
+          message: string;
+          paymentWarning: string | null;
+          daysUntilDue: number | null;
+          dueDate: string | null;
         };
-        if (result.success && result.data) {
-          const d = result.data;
-          const isDueExpired = d.dueDate ? new Date(d.dueDate).getTime() < Date.now() : false;
-          if (d.blocked || isDueExpired || !d.isValid) {
-            setLicenseBlocked({
-              message: d.message || 'Sistema bloqueado. Regularice su situación.',
-              paymentWarning: d.paymentWarning,
-              daysUntilDue: d.daysUntilDue,
-            });
-          } else if (d.paymentWarning) {
+      };
+      if (result.success && result.data) {
+        const d = result.data;
+        const isDueExpired = d.dueDate ? new Date(d.dueDate).getTime() < Date.now() : false;
+        if (d.blocked || isDueExpired || !d.isValid) {
+          setLicenseBlocked({
+            message: d.message || 'Sistema bloqueado. Regularice su situación.',
+            paymentWarning: d.paymentWarning,
+            daysUntilDue: d.daysUntilDue,
+          });
+        } else {
+          setLicenseBlocked(null);
+          if (d.paymentWarning) {
             setLicenseWarning(d.paymentWarning);
           }
         }
-      } catch {
-        // No bloquear si falla la verificación
       }
-    };
-    checkLicense();
+    } catch {
+      // No bloquear si falla la verificación
+    }
+  };
+
+  useEffect(() => {
+    runLicenseCheck();
   }, []);
 
   // Mostrar loading mientras verifica
@@ -142,6 +146,7 @@ export default function App() {
         message={licenseBlocked.message}
         paymentWarning={licenseBlocked.paymentWarning}
         daysUntilDue={licenseBlocked.daysUntilDue}
+        onActivated={() => runLicenseCheck()}
       />
     );
   }
