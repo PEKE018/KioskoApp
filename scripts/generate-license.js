@@ -12,9 +12,13 @@
  * Salida: token firmado (una línea). Cópialo y entrégalo al cliente para que lo
  * pegue en "Activar licencia".
  *
- * Opcionalmente registra la licencia en Firestore si se pasan FIREBASE_PROJECT_ID,
- * FIREBASE_API_KEY y --register. Para cumplir las reglas (solo admins escriben),
- * defina tambien FIREBASE_ADMIN_EMAIL + FIREBASE_ADMIN_PASSWORD (o FIREBASE_ID_TOKEN).
+ * Para que la licencia aparezca en el panel admin, pasá --register. El registro
+ * se hace con una service account de Firebase (Admin SDK vía REST), que saltea
+ * las reglas de Firestore (rules: allow write: if false). La clave se busca en
+ * .license-keys/service-account.json, o en --sa <ruta> / FIREBASE_SERVICE_ACCOUNT.
+ *
+ * Descargala en Firebase Console → Configuración del proyecto → Cuentas de
+ * servicio → "Generar nueva clave privada".
  */
 
 const fs = require('fs');
@@ -47,6 +51,7 @@ const blocked = !!args.blocked;
 const days = args.days ? parseInt(args.days, 10) : null;
 const keyPath = args.key || process.env.PRIV_KEY_PATH || path.join(process.cwd(), '.license-keys', 'private.pem');
 const register = !!args.register;
+const saPath = args.sa || process.env.FIREBASE_SERVICE_ACCOUNT || path.join(process.cwd(), '.license-keys', 'service-account.json');
 
 if (!email) {
   console.error('Falta --email');
@@ -108,40 +113,67 @@ console.log('\nTOKEN (copiar completo, una sola línea):');
 console.log(token);
 console.log('');
 
-// Registro opcional en Firestore
+// Registro opcional en Firestore, vía service account (saltea las reglas)
 if (register) {
-  const projectId = process.env.FIREBASE_PROJECT_ID;
-  const apiKey = process.env.FIREBASE_API_KEY;
-  if (!projectId || !apiKey) {
-    console.error('Para --register, defina FIREBASE_PROJECT_ID y FIREBASE_API_KEY en el entorno.');
+  const projectId = process.env.FIREBASE_PROJECT_ID || 'stockpos-licenses';
+
+  if (!fs.existsSync(saPath)) {
+    console.error(`\nNo se encontró la service account: ${saPath}`);
+    console.error('Descargala en Firebase Console → Configuración del proyecto → Cuentas de servicio');
+    console.error('→ "Generar nueva clave privada" y guardala como .license-keys/service-account.json');
     process.exit(1);
   }
-  if (!process.env.FIREBASE_ID_TOKEN && !(process.env.FIREBASE_ADMIN_EMAIL && process.env.FIREBASE_ADMIN_PASSWORD)) {
-    console.warn('Aviso: sin FIREBASE_ADMIN_EMAIL/PASSWORD (o FIREBASE_ID_TOKEN), el registro puede fallar con 403 por las reglas de Firestore.');
+
+  let sa;
+  try {
+    sa = JSON.parse(fs.readFileSync(saPath, 'utf8'));
+  } catch (e) {
+    console.error(`Service account inválida (${saPath}): ${e.message}`);
+    process.exit(1);
   }
+  if (!sa.client_email || !sa.private_key) {
+    console.error(`La service account no tiene client_email/private_key: ${saPath}`);
+    process.exit(1);
+  }
+  if (sa.project_id && sa.project_id !== projectId) {
+    console.warn(`Aviso: la service account es del proyecto "${sa.project_id}" y se escribe en "${projectId}".`);
+  }
+
   (async () => {
     try {
-      // Autenticar como admin para cumplir las reglas de Firestore (licenses solo escribible por admins)
-      let idToken = process.env.FIREBASE_ID_TOKEN || null;
-      if (!idToken) {
-        const adminEmail = process.env.FIREBASE_ADMIN_EMAIL;
-        const adminPassword = process.env.FIREBASE_ADMIN_PASSWORD;
-        if (adminEmail && adminPassword) {
-          const signInUrl = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`;
-          const signInRes = await fetch(signInUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: adminEmail, password: adminPassword, returnSecureToken: true }),
-          });
-          if (!signInRes.ok) {
-            console.error('Error autenticando admin:', signInRes.status, await signInRes.text());
-            process.exit(1);
-          }
-          const signInData = await signInRes.json();
-          idToken = signInData.idToken;
-        }
+      // 1) JWT firmado por la service account → access token OAuth2 (scope datastore)
+      const iat = Math.floor(Date.now() / 1000);
+      const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+      const unsigned = `${b64url({ alg: 'RS256', typ: 'JWT' })}.${b64url({
+        iss: sa.client_email,
+        scope: 'https://www.googleapis.com/auth/datastore',
+        aud: 'https://oauth2.googleapis.com/token',
+        iat,
+        exp: iat + 3600,
+      })}`;
+      const signer = crypto.createSign('RSA-SHA256');
+      signer.update(unsigned);
+      const assertion = `${unsigned}.${signer.sign(sa.private_key, 'base64url')}`;
+
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+          assertion,
+        }),
+      });
+      if (!tokenRes.ok) {
+        console.error('Error autenticando con la service account:', tokenRes.status, await tokenRes.text());
+        console.error('Revisá que la clave sea del proyecto correcto y que no esté revocada.');
+        process.exitCode = 1;
+        return;
       }
-      const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/licenses/${licenseId}?key=${apiKey}`;
+      const { access_token: accessToken } = await tokenRes.json();
+
+      // 2) Escribir el documento con el MISMO id que el licenseId del token
+      //    (la app hace GET /licenses/{licenseId} en el phone-home).
+      const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/licenses/${licenseId}`;
       const body = {
         fields: {
           licenseId: { stringValue: licenseId },
@@ -153,25 +185,25 @@ if (register) {
           createdAt: { stringValue: now.toISOString() },
           dueDate: dueDate ? { stringValue: new Date(dueDate).toISOString() } : { nullValue: null },
           blocked: { booleanValue: blocked },
-          paymentStatus: { stringValue: 'unpaid' },
+          paymentStatus: { stringValue: plan === 'perpetual' ? 'paid' : 'unpaid' },
           plan: { stringValue: plan },
         },
       };
-      const headers = { 'Content-Type': 'application/json' };
-      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
       const res = await fetch(url, {
         method: 'PATCH',
-        headers,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify(body),
       });
       if (!res.ok) {
         console.error('Error registrando en Firestore:', res.status, await res.text());
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       }
-      console.log('Registrado en Firestore: OK');
+      console.log(`Registrado en Firestore: OK → licenses/${licenseId}`);
+      console.log(`https://console.firebase.google.com/project/${projectId}/firestore/data/~2Flicenses~2F${licenseId}`);
     } catch (e) {
       console.error('Error de red registrando:', e.message);
-      process.exit(1);
+      process.exitCode = 1;
     }
   })();
 }

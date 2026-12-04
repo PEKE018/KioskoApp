@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "stockpos-licenses"
+  },
+  "targets": {
+    "stockpos-licenses": {
+      "hosting": {
+        "panel": [
+          "stockpos-panel"
+        ]
+      }
+    }
+  }
+}

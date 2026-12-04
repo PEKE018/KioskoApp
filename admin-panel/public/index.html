@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StockPOS · Panel de licencias</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>StockPOS <span>Panel de licencias</span></h1>
+    <div id="session" class="session hidden">
+      <span id="session-email"></span>
+      <button id="logout" class="btn ghost">Salir</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="login-view" class="card narrow">
+      <h2>Ingresar</h2>
+      <form id="login-form">
+        <label>Email <input id="login-email" type="email" autocomplete="username" required /></label>
+        <label>Contraseña <input id="login-password" type="password" autocomplete="current-password" required /></label>
+        <button class="btn primary" type="submit">Entrar</button>
+        <p id="login-error" class="error"></p>
+      </form>
+    </section>
+
+    <div id="panel-view" class="hidden">
+      <section class="card">
+        <h2>Emitir licencia</h2>
+        <form id="issue-form" class="grid">
+          <label>Email del cliente
+            <input id="f-email" type="email" placeholder="kiosco@mail.com" required />
+          </label>
+          <label>Tipo
+            <select id="f-type">
+              <option value="pro" selected>pro</option>
+              <option value="basic">basic</option>
+              <option value="enterprise">enterprise</option>
+              <option value="trial">trial</option>
+            </select>
+          </label>
+          <label>Plan
+            <select id="f-plan">
+              <option value="perpetual" selected>Perpetua</option>
+              <option value="subscription">Suscripción</option>
+            </select>
+          </label>
+          <label id="days-wrap" class="hidden">Días
+            <input id="f-days" type="number" min="1" value="365" />
+          </label>
+          <label>Machine ID
+            <input id="f-machine" type="text" placeholder="ANY" />
+          </label>
+          <label>Vencimiento de pago (opcional)
+            <input id="f-due" type="date" />
+          </label>
+          <div class="actions">
+            <button class="btn primary" type="submit">Emitir</button>
+            <span id="issue-error" class="error"></span>
+          </div>
+        </form>
+
+        <div id="result" class="result hidden">
+          <p>Licencia <code id="result-id"></code> emitida. Copiá el token y pegalo en la PC del cliente:</p>
+          <textarea id="result-token" readonly rows="4"></textarea>
+          <button id="copy-token" class="btn">Copiar token</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row">
+          <h2>Licencias</h2>
+          <button id="refresh" class="btn ghost">Actualizar</button>
+        </div>
+        <p id="list-error" class="error"></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Cliente</th>
+                <th>Tipo</th>
+                <th>Plan</th>
+                <th>Estado</th>
+                <th>Pago</th>
+                <th>Vence pago</th>
+                <th>Machine ID</th>
+                <th>Emitida</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="licenses-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

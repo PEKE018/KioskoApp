@@ -456,6 +456,9 @@ export default function ProductsPage() {
   };
 
   const getStockBadge = (product: Product) => {
+    if (product.stock < 0) {
+      return <span className="badge-stock-critical">Stock neg.</span>;
+    }
     if (product.stock <= 0) {
       return <span className="badge-stock-critical">Sin stock</span>;
     }

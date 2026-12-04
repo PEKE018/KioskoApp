@@ -157,13 +157,9 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
             throw new SaleValidationError(`Producto no encontrado: ${item.productId}`);
           }
 
-          // [S-02] Validar cantidad y precio antes de tocar el stock
-          if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
-            throw new SaleValidationError(`Cantidad inválida para "${product.name}"`);
-          }
-          if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
-            throw new SaleValidationError(`Precio inválido para "${product.name}"`);
-          }
+          // Se permite stock negativo (venta sobre pedido/backorder).
+          // El stock puede volverse negativo; cuando se cargue mercadería nueva,
+          // el stock negativo se irá reduciendo.
 
           // Si es un combo, descontar stock de los componentes
           if (product.isCombo && product.comboComponents.length > 0) {
@@ -171,16 +167,10 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
               const componentProduct = comboComp.component;
               const quantityToDeduct = comboComp.quantity * item.quantity;
 
-              // [S-02] No permitir stock negativo del componente
-              if (componentProduct.stock < quantityToDeduct) {
-                throw new SaleValidationError(
-                  `Stock insuficiente de "${componentProduct.name}" para el combo "${product.name}" (disponible: ${componentProduct.stock}, requerido: ${quantityToDeduct})`
-                );
-              }
-
+              // Venta sobre pedido: descontar aún si stock insuficiente
               const newStock = componentProduct.stock - quantityToDeduct;
 
-              // Actualizar stock del componente
+              // Actualizar stock del componente (puede ser negativo)
               await tx.product.update({
                 where: { id: componentProduct.id },
                 data: { stock: newStock },
@@ -201,14 +191,7 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
               });
             }
           } else {
-            // [S-02] No permitir stock negativo
-            if (product.stock < item.quantity) {
-              throw new SaleValidationError(
-                `Stock insuficiente de "${product.name}" (disponible: ${product.stock}, solicitado: ${item.quantity})`
-              );
-            }
-
-            // Producto simple: descontar stock normal
+            // Producto simple: descontar stock normal (puede ser negativo)
             const newStock = product.stock - item.quantity;
 
             // Actualizar stock

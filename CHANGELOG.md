@@ -3,6 +3,21 @@
 Cambios relevantes de StockPOS. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y el versionado es [SemVer](https://semver.org/lang/es/).
 
+## [2.2.18] - 2026-12-04
+
+### Nueva funcionalidad
+
+- **Venta con stock negativo (backorder)**: ahora se pueden vender productos incluso cuando el stock es 0 o negativo.
+  El stock negativo se acumula y se compensa automáticamente cuando se cargan nuevas unidades.
+  Por ejemplo: vender 4 unidades con stock 0 deja stock en -4; al cargar 10 unidades, el stock pasa
+  a 6 (se consumen las 4 negativas primero).
+
+### Mejoras
+
+- **Eliminadas validaciones de stock en ventas**: removidas las restricciones `if (product.stock < quantity)`
+  en `saleHandlers.ts` y `stockHandlers.ts`, permitiendo ventas sobre pedido.
+- **Mejoras en la UI del badge de stock**: se añadió visualización de stock negativo como "Stock neg." en la tarjeta de productos.
+
 ## [2.2.17] - 2026-12-04
 
 ### Seguridad

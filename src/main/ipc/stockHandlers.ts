@@ -87,10 +87,7 @@ export function registerStockHandlers(ipcMain: IpcMain): void {
           throw new Error('Producto no encontrado');
         }
 
-        if (product.stock < quantity) {
-          throw new Error('Stock insuficiente');
-        }
-
+        // Se permite stock negativo (venta sobre pedido).
         const newStock = product.stock - quantity;
 
         // Actualizar stock
@@ -130,10 +127,6 @@ export function registerStockHandlers(ipcMain: IpcMain): void {
       const effectiveUserId = currentUserId;
       if (!effectiveUserId) {
         return { success: false, error: 'Usuario no autenticado' };
-      }
-
-      if (newQuantity < 0) {
-        return { success: false, error: 'El stock no puede ser negativo' };
       }
 
       const result = await prisma.$transaction(async (tx) => {

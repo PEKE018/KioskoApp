@@ -27,6 +27,11 @@ release/.icon-ico/
 # Claves de licencia (privada NUNCA se commitea)
 .license-keys/
 
+# Firebase / panel admin
+.firebase/
+firebase-debug.log
+ui-debug.log
+
 # Database
 *.db
 *.db-journal
