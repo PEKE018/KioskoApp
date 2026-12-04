@@ -3,19 +3,16 @@ import { create } from 'zustand';
 interface PosUIState {
   isFullscreen: boolean;
   showShortcutsPanel: boolean;
-  isListening: boolean;
   
   toggleFullscreen: () => void;
   setFullscreen: (value: boolean) => void;
   toggleShortcutsPanel: () => void;
   setShortcutsPanel: (value: boolean) => void;
-  setListening: (value: boolean) => void;
 }
 
 export const usePosUIStore = create<PosUIState>((set) => ({
   isFullscreen: false,
   showShortcutsPanel: false,
-  isListening: false,
   
   toggleFullscreen: () => set((state) => {
     const newValue = !state.isFullscreen;
@@ -37,6 +34,4 @@ export const usePosUIStore = create<PosUIState>((set) => ({
   })),
   
   setShortcutsPanel: (value) => set({ showShortcutsPanel: value }),
-  
-  setListening: (value) => set({ isListening: value }),
 }));

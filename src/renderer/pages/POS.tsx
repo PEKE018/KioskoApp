@@ -17,8 +17,6 @@ import {
   FiPackage,
   FiAlertCircle,
   FiUsers,
-  FiMic,
-  FiMicOff,
   FiCommand,
 } from 'react-icons/fi';
 
@@ -117,20 +115,15 @@ export default function POSPage() {
   const user = useAuthStore((state) => state.user);
   const navigate = useNavigate();
   
-  // UI del POS (fullscreen, atajos, voz)
+  // UI del POS (fullscreen, atajos)
   const { 
     isFullscreen, 
     showShortcutsPanel, 
-    isListening,
     toggleFullscreen, 
     setFullscreen,
     toggleShortcutsPanel,
     setShortcutsPanel,
-    setListening,
   } = usePosUIStore();
-  
-  // Referencia para Speech Recognition
-  const recognitionRef = useRef<SpeechRecognition | null>(null);
 
   // Cargar estado de caja y configuración
   const loadCashRegister = useCallback(async () => {
@@ -417,60 +410,6 @@ export default function POSPage() {
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, [setFullscreen]);
-
-  // Búsqueda por voz
-  const startVoiceSearch = useCallback(() => {
-    // Verificar soporte de Web Speech API
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      console.warn('Speech Recognition no soportado en este navegador');
-      return;
-    }
-
-    if (isListening) {
-      // Si ya está escuchando, detener
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-
-    const recognition = new SpeechRecognition();
-    recognitionRef.current = recognition;
-    
-    recognition.lang = 'es-AR'; // Español Argentina
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
-      setListening(true);
-    };
-
-    recognition.onresult = (event: SpeechRecognitionEvent) => {
-      const transcript = event.results[0][0].transcript;
-      console.log('[POS] Voice search result:', transcript);
-      setSearchQuery(transcript);
-      
-      // Buscar automáticamente
-      setTimeout(async () => {
-        const results = await searchProducts(transcript);
-        setSearchResults(results.slice(0, 20));
-        setShowSearch(true);
-        setSelectedSearchIndex(0);
-      }, 100);
-    };
-
-    recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-      console.error('[POS] Voice search error:', event.error);
-      setListening(false);
-    };
-
-    recognition.onend = () => {
-      setListening(false);
-    };
-
-    recognition.start();
-  }, [isListening, setListening, searchProducts]);
 
   // Manejar escaneo o búsqueda
   const handleScan = async (e: React.FormEvent) => {
@@ -811,28 +750,6 @@ export default function POSPage() {
               autoFocus
             />
             
-            {/* Botón búsqueda por voz */}
-            <button
-              type="button"
-              onClick={startVoiceSearch}
-              className={`relative flex-shrink-0 p-3 rounded-xl border transition-all duration-300 group ${
-                isListening 
-                  ? 'bg-gradient-to-br from-red-500 to-red-600 border-red-400 text-white shadow-lg shadow-red-500/30' 
-                  : 'bg-app-card border-app-border text-app-muted hover:text-primary-500 hover:border-primary-500 hover:bg-primary-500/10'
-              }`}
-              title={isListening ? 'Escuchando... (click para detener)' : 'Buscar por voz'}
-            >
-              {/* Ondas de audio cuando escucha */}
-              {isListening && (
-                <>
-                  <span className="absolute inset-0 rounded-xl bg-red-500 animate-ping opacity-30" />
-                  <span className="absolute inset-1 rounded-lg bg-red-500 animate-pulse opacity-20" />
-                </>
-              )}
-              <span className={`relative z-10 ${isListening ? 'animate-pulse' : 'group-hover:scale-110 transition-transform'}`}>
-                {isListening ? <FiMicOff size={20} /> : <FiMic size={20} />}
-              </span>
-            </button>
           </div>
         </form>
 
