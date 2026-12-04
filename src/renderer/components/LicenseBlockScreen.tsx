@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 interface Props {
   message: string;
@@ -16,6 +16,12 @@ export default function LicenseBlockScreen({ message, paymentWarning, daysUntilD
   const [activating, setActivating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  // Si el bloqueo persiste/cambia de mensaje tras la activación, resetear el
+  // estado "Verificando..." para no quedar colgado.
+  useEffect(() => {
+    setSuccess(false);
+  }, [message]);
 
   const handlePay = async () => {
     setLoading(true);
@@ -39,13 +45,25 @@ export default function LicenseBlockScreen({ message, paymentWarning, daysUntilD
     setActivating(true);
     setError(null);
     try {
-      const result = await window.api.license.activate(trimmed) as { success: boolean; error?: string };
+      const result = await window.api.license.activate(trimmed) as { success: boolean; error?: string; info?: { isValid?: boolean; blocked?: boolean; message?: string } };
       if (result.success) {
+        const info = result.info;
+        if (info && (info.blocked || info.isValid === false)) {
+          setError(info.message || 'Token inválido. Verificá que sea correcto.');
+          setSuccess(false);
+          return;
+        }
         setSuccess(true);
         setToken('');
         // Re-verificar licencia para desbloquear si corresponde
         if (onActivated) {
-          setTimeout(() => onActivated(), 500);
+          setTimeout(() => {
+            try { void onActivated(); } catch { /* ignore */ }
+            // Si sigue bloqueado, quitar el "Verificando..." para no colgar
+            setTimeout(() => setSuccess(false), 1500);
+          }, 500);
+        } else {
+          setTimeout(() => setSuccess(false), 1500);
         }
       } else {
         setError(result.error || 'Token inválido. Verificá que sea correcto.');

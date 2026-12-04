@@ -323,12 +323,14 @@ export default function SettingsPage() {
     setLoadingLicense(true);
     setLicenseMessage(null);
     try {
-      const result = await window.api.license.activate(licenseKeyInput.trim()) as { success: boolean; error?: string; message?: string };
+      const result = await window.api.license.activate(licenseKeyInput.trim()) as { success: boolean; error?: string; message?: string; info?: { message?: string } };
       if (result.success) {
-        setLicenseMessage({ type: 'success', text: result.message || 'Licencia activada correctamente' });
+        setLicenseMessage({ type: 'success', text: result.info?.message || result.message || 'Licencia activada correctamente' });
         setLicenseKeyInput('');
-        const info = await window.api.license.getInfo() as { success: boolean; data?: typeof licenseInfo };
-        if (info.success && info.data) setLicenseInfo(info.data);
+        // Re-validar en segundo plano (phone-home) sin bloquear la UI
+        window.api.license.getInfo().then((info: any) => {
+          if (info?.success && info?.data) setLicenseInfo(info.data);
+        }).catch(() => { /* ignore */ });
       } else {
         setLicenseMessage({ type: 'error', text: result.error || result.message || 'Error al activar' });
       }

@@ -619,11 +619,9 @@ export function registerLicenseHandlers(): void {
 
   ipcMain.handle('license:activate', async (_, licenseKey: string) => {
     const result = activateLicense(licenseKey);
-    if (result.success) {
-      // Re-validar para obtener estado actualizado (con phone-home si aplica)
-      const info = await validateLicense();
-      return { success: true, info };
-    }
+    // activateLicense ya devuelve un info síncrono (ver comentario en la función);
+    // la re-validación (phone-home) la hace el renderer vía license:getInfo para
+    // no bloquear la activación ni colgar la UI en "Verificando...".
     return result;
   });
 
