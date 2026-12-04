@@ -5,6 +5,13 @@ import fs from 'fs';
 import { prisma } from '../database/init';
 import { setCurrentUser } from './stockHandlers';
 import { logger } from '../utils/logger';
+import {
+  ThrottleRecord,
+  formatLockMessage,
+  lockRemainingMs,
+  normalizeRecord,
+  registerFailure,
+} from '../services/loginThrottle';
 
 interface CreateUserData {
   username: string;
@@ -18,7 +25,7 @@ interface UpdateUserData {
   username?: string;
   name?: string;
   role?: 'ADMIN' | 'CASHIER';
-  pin?: string;
+  pin?: string | null;
   active?: boolean;
 }
 
@@ -64,6 +71,72 @@ function readPersistedUserId(): string | null {
     return typeof raw.userId === 'string' && raw.userId.length > 0 ? raw.userId : null;
   } catch {
     return null;
+  }
+}
+
+// [SEC] Intentos fallidos de login. Se guardan en disco (userData) para que
+// cerrar y reabrir la app no borre el bloqueo y permita seguir probando PINs.
+const ATTEMPTS_FILE = 'login-attempts.json';
+let attemptsCache: Record<string, ThrottleRecord> | null = null;
+
+function attemptsFilePath(): string {
+  return path.join(app.getPath('userData'), ATTEMPTS_FILE);
+}
+
+function loadAttempts(): Record<string, ThrottleRecord> {
+  if (attemptsCache) return attemptsCache;
+
+  try {
+    const raw = JSON.parse(fs.readFileSync(attemptsFilePath(), 'utf-8')) as unknown;
+    attemptsCache = raw && typeof raw === 'object' ? (raw as Record<string, ThrottleRecord>) : {};
+  } catch {
+    attemptsCache = {};
+  }
+
+  return attemptsCache;
+}
+
+function persistAttempts(): void {
+  try {
+    const file = attemptsFilePath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(loadAttempts()), 'utf-8');
+  } catch (error) {
+    logger.warn('Auth', 'No se pudo guardar el registro de intentos', error);
+  }
+}
+
+/** Devuelve el mensaje de bloqueo si la clave está bloqueada, o null si puede intentar. */
+function lockMessageFor(key: string): string | null {
+  const now = Date.now();
+  const records = loadAttempts();
+  const record = normalizeRecord(records[key], now);
+
+  if (!record) {
+    if (records[key]) {
+      delete records[key];
+      persistAttempts();
+    }
+    return null;
+  }
+
+  const remaining = lockRemainingMs(record, now);
+  return remaining > 0 ? formatLockMessage(remaining) : null;
+}
+
+function registerFailedAttempt(key: string): void {
+  const records = loadAttempts();
+  const now = Date.now();
+  records[key] = registerFailure(normalizeRecord(records[key], now), now);
+  persistAttempts();
+}
+
+function clearFailedAttempts(key: string): void {
+  const records = loadAttempts();
+
+  if (records[key]) {
+    delete records[key];
+    persistAttempts();
   }
 }
 
@@ -357,19 +430,30 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
   // Login con usuario y contraseña
   ipcMain.handle('auth:login', async (_, username: string, password: string) => {
     try {
+      const throttleKey = `password:${String(username ?? '').trim().toLowerCase()}`;
+      const lockedMessage = lockMessageFor(throttleKey);
+
+      if (lockedMessage) {
+        return { success: false, error: lockedMessage };
+      }
+
       const user = await prisma.user.findUnique({
         where: { username },
       });
 
       if (!user || !user.active) {
+        registerFailedAttempt(throttleKey);
         return { success: false, error: 'Usuario o contraseña incorrectos' };
       }
 
       const isValid = await bcrypt.compare(password, user.password);
 
       if (!isValid) {
+        registerFailedAttempt(throttleKey);
         return { success: false, error: 'Usuario o contraseña incorrectos' };
       }
+
+      clearFailedAttempts(throttleKey);
 
       // Guardar sesión
       currentSession = {
@@ -401,13 +485,25 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
   // Login rápido con PIN
   ipcMain.handle('auth:loginWithPin', async (_, pin: string) => {
     try {
+      // El PIN se prueba sobre el único equipo del negocio, así que el límite
+      // es global y no por usuario: si no, girar entre usuarios lo esquivaría.
+      const throttleKey = 'pin';
+      const lockedMessage = lockMessageFor(throttleKey);
+
+      if (lockedMessage) {
+        return { success: false, error: lockedMessage };
+      }
+
       const user = await prisma.user.findUnique({
         where: { pin },
       });
 
       if (!user || !user.active) {
+        registerFailedAttempt(throttleKey);
         return { success: false, error: 'PIN incorrecto' };
       }
+
+      clearFailedAttempts(throttleKey);
 
       // Guardar sesión
       currentSession = {
@@ -606,10 +702,15 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
         return { success: false, error: 'El nombre de usuario ya existe' };
       }
 
+      // Un PIN vacío debe guardarse como NULL: la columna es UNIQUE y dos
+      // usuarios sin PIN con '' chocaban ('El PIN ya está en uso' / error
+      // genérico), por lo que el segundo usuario nuevo no se creaba.
+      const pin = typeof data.pin === 'string' && data.pin.trim() ? data.pin.trim() : null;
+
       // Verificar PIN único si se proporciona
-      if (data.pin) {
+      if (pin) {
         const pinExists = await prisma.user.findUnique({
-          where: { pin: data.pin },
+          where: { pin },
         });
         if (pinExists) {
           return { success: false, error: 'El PIN ya está en uso' };
@@ -622,7 +723,7 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
         data: {
           username: data.username,
           password: hashedPassword,
-          pin: data.pin,
+          pin,
           name: data.name,
           role: data.role,
         },
@@ -659,10 +760,17 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
         }
       }
 
+      // Normalizar PIN vacío a NULL (misma razón que en users:create)
+      const updateData: UpdateUserData = { ...data };
+      const rawPin = updateData.pin;
+      if (rawPin !== undefined) {
+        updateData.pin = typeof rawPin === 'string' && rawPin.trim() ? rawPin.trim() : null;
+      }
+
       // Verificar PIN único si se está cambiando
-      if (data.pin) {
+      if (updateData.pin) {
         const pinExists = await prisma.user.findFirst({
-          where: { pin: data.pin, NOT: { id } },
+          where: { pin: updateData.pin, NOT: { id } },
         });
         if (pinExists) {
           return { success: false, error: 'El PIN ya está en uso' };
@@ -671,7 +779,7 @@ export function registerAuthHandlers(ipcMain: IpcMain): void {
 
       const user = await prisma.user.update({
         where: { id },
-        data,
+        data: updateData,
         select: {
           id: true,
           username: true,

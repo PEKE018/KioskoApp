@@ -15,11 +15,13 @@
 - [ ] Las credenciales por defecto se generan aleatoriamente (`CREDENCIALES_INICIALES.txt`, no se versiona)
 - [ ] Logger configurado (sin `console.log` en producción)
 - [ ] Contraseñas hasheadas con bcrypt
+- [ ] `installIpcGuards` activo (canales de admin y sesión obligatoria)
+- [ ] Bloqueo por intentos fallidos funcionando (login y PIN)
 
 ### ✅ Backup
 
 - [ ] Sistema de backup funcionando (copia consistente con `VACUUM INTO`, no copia del `.db` en caliente)
-- [ ] Backups en `%APPDATA%/StockPOS/backups`
+- [ ] Backups en `%APPDATA%/stock-pos/backups`
 - [ ] Copia adicional en `Documentos/stockpos-backups`
 - [ ] Se mantienen los últimos 10 backups; los `PRE-UPDATE-*` **no** se rotan
 
@@ -38,7 +40,7 @@
 ```json
 // package.json
 {
-  "version": "2.1.0"
+  "version": "2.2.17"
 }
 ```
 
@@ -94,10 +96,10 @@ en el SmartScreen. Hoy `win.signAndEditExecutable` está en `false` en `package.
 
 ### Opción 1: GitHub Releases (la que usa el updater)
 
-1. Crear el tag: `git tag v2.1.0 && git push origin v2.1.0`
+1. Crear el tag: `git tag v2.2.17 && git push origin v2.2.17`
 2. Crear el Release en GitHub y adjuntar **exactamente** los archivos de `release/`:
-   - `StockPOS-Setup-2.1.0.exe`
-   - `StockPOS-Setup-2.1.0.exe.blockmap`
+   - `StockPOS-Setup-2.2.17.exe`
+   - `StockPOS-Setup-2.2.17.exe.blockmap`
    - `latest.yml`
 3. Verificar que `latest.yml` publicado apunte al mismo nombre de archivo que subiste.
 
@@ -120,7 +122,7 @@ Estructura:
 ```
 /updates/
   ├── latest.yml
-  └── StockPOS-Setup-2.1.0.exe
+  └── StockPOS-Setup-2.2.17.exe
 ```
 
 ---
@@ -132,7 +134,7 @@ Estructura:
 - `electron-updater` con `publish.provider: github` → `PEKE018/KioskoApp` (configurado en `package.json`).
 - `autoDownload: false` y `autoInstallOnAppQuit: false`: el usuario decide descargar e instalar.
 - Al descargarse una actualización se crea un backup `PRE-UPDATE-to-<versión>-<fecha>.db` en
-  `%APPDATA%/StockPOS/backups` y en `Documentos/stockpos-backups`.
+  `%APPDATA%/stock-pos/backups` y en `Documentos/stockpos-backups`.
 - Al instalar, el **proceso principal** (no sólo la pantalla) verifica que **no haya una caja abierta**
   y crea un **backup final** justo antes de cerrar. Si el backup falla, la instalación se cancela:
   el usuario puede reintentar sin perder nada.
@@ -150,16 +152,27 @@ Estructura:
 - **`asar` está desactivado** (`"asar": false`) a propósito: el cliente de Prisma y sus binarios se
   resuelven desde disco. Activarlo requiere `asarUnpack` para esos binarios y probar el instalador
   completo; hasta entonces no se toca.
-- La base de datos vive en `%APPDATA%/StockPOS/stockpos.db` y **nunca** se toca al actualizar ni al
+- La base de datos vive en `%APPDATA%/stock-pos/stockpos.db` y **nunca** se toca al actualizar ni al
   desinstalar (`deleteAppDataOnUninstall: false`).
 
 ---
 
 ## Licencias
 
-> El sistema actual **no protege** (clave simétrica hardcodeada, sin firma). Está documentado como
-> hallazgo **LIC-01** en `ARCHITECTURE.md`; el rediseño (tokens Ed25519, activación y revocación)
-> está pendiente. No construir funcionalidad comercial que dependa del esquema actual.
+Las licencias son tokens firmados con **Ed25519**. La app incluye sólo la clave pública, así que sin
+la clave privada (`*.key`, fuera del repo y del instalador) no se pueden fabricar licencias válidas.
+
+- **Activación**: `Configuración > Licencia`, pegando la clave generada para el machine ID.
+- **Revocación**: el documento en Firestore (`licenses/<id>`) puede marcar `status: 'revoked'` o
+  `blocked: true`, y la app lo aplica en la próxima verificación.
+- **Offline**: la app no depende de internet; el último estado queda cacheado en
+  `%APPDATA%/stock-pos/license-check.json` y se refresca cuando hay red.
+- **404 en Firestore = licencia no registrada**, no revocada: se trata como activa porque la firma
+  ya garantiza autenticidad.
+- **Escritura bloqueada**: `.rules` permite leer `licenses` y `config`, pero `write: if false`.
+  Las licencias se cargan a mano desde la consola de Firebase.
+- **Planes**: `subscription` o `perpetual`, con `dueDate`/`daysUntilDue` para control de pagos; el
+  dashboard puede bloquear por deuda (`config/payment`, `blocked`).
 
 ### Tipos de licencia previstos
 
@@ -180,10 +193,10 @@ El cliente puede proporcionar:
 
 1. **ID de Máquina**: Configuración > Licencia > Ver ID
 2. **Versión**: Configuración > Acerca de
-3. **Logs**: `%APPDATA%/StockPOS/logs/`
-4. **Crash log**: `%APPDATA%/StockPOS/crash-log.txt`
-5. **Estado de actualización** (si la app no abre después de actualizar): `%APPDATA%/StockPOS/update-state.json`
-6. **Backups**: `%APPDATA%/StockPOS/backups` y `Documentos/stockpos-backups`
+3. **Logs**: `%APPDATA%/stock-pos/logs/`
+4. **Crash log**: `%APPDATA%/stock-pos/crash-log.txt`
+5. **Estado de actualización** (si la app no abre después de actualizar): `%APPDATA%/stock-pos/update-state.json`
+6. **Backups**: `%APPDATA%/stock-pos/backups` y `Documentos/stockpos-backups`
 
 ### Problemas comunes
 
@@ -192,7 +205,8 @@ El cliente puede proporcionar:
 | No inicia | Verificar que no haya otra instancia corriendo; revisar `crash-log.txt` |
 | No abre después de actualizar | Restaurar el `PRE-UPDATE-*.db` más reciente (la app lo ofrece sola al segundo intento) |
 | Base de datos corrupta | Restaurar desde backup |
-| Licencia no válida | Verificar machine ID, generar nueva licencia |
+| Licencia no válida o revocada | Verificar machine ID y el estado del documento en Firestore |
+| PIN bloqueado | Esperar 5 minutos; el bloqueo se guarda en `login-attempts.json` del userData |
 | Escáner no funciona | Configurar escáner en modo teclado |
 | La actualización no aparece | `npm run release:verify`; confirmar repo público y `latest.yml` con el nombre exacto |
 
@@ -203,7 +217,7 @@ El cliente puede proporcionar:
 Mantener `CHANGELOG.md` con los cambios de cada versión.
 
 ```markdown
-## [2.1.0] - 2026-XX-XX
+## [2.2.17] - 2026-12-04
 
 ### Agregado
 - ...

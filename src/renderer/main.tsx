@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles/globals.css';
 import { useThemeStore } from './stores/themeStore';
 
@@ -19,7 +20,9 @@ try {
     ReactDOM.createRoot(root).render(
       <React.StrictMode>
         <HashRouter>
-          <App />
+          <ErrorBoundary>
+            <App />
+          </ErrorBoundary>
         </HashRouter>
       </React.StrictMode>
     );

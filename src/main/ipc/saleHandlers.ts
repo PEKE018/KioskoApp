@@ -1,6 +1,7 @@
 import { IpcMain } from 'electron';
 import { logger } from '../utils/logger';
 import { prisma } from '../database/init';
+import { getCurrentSession } from './authHandlers';
 
 interface SaleItemData {
   productId: string;
@@ -14,7 +15,8 @@ interface CreateSaleData {
   amountPaid: number;
   discount?: number;
   transferFee?: number;
-  userId: string;
+  /** Ignorado: el usuario de la venta sale de la sesión del proceso principal. */
+  userId?: string;
   cashRegisterId?: string;
   customerId?: string; // Para ventas fiadas
   // Pago mixto
@@ -56,6 +58,18 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
   // Crear venta (punto de venta)
   ipcMain.handle('sales:create', async (_, data: CreateSaleData) => {
     try {
+      // [SEC] El usuario de la venta no lo elige el renderer: se toma de la
+      // sesión abierta en el proceso principal. Antes `data.userId` permitía
+      // atribuir ventas a otro usuario (y usar su caja) desde un renderer
+      // comprometido.
+      const session = getCurrentSession();
+
+      if (!session) {
+        return { success: false, error: 'Sesión no iniciada' };
+      }
+
+      const userId = session.userId;
+
       // [S-02] Una venta sin items no es válida
       if (!Array.isArray(data.items) || data.items.length === 0) {
         return { success: false, error: 'La venta no tiene productos' };
@@ -83,12 +97,12 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
             where: { id: cashRegisterId },
           });
 
-          if (!cashRegister || cashRegister.status !== 'OPEN' || cashRegister.userId !== data.userId) {
+          if (!cashRegister || cashRegister.status !== 'OPEN' || cashRegister.userId !== userId) {
             throw new SaleValidationError('La caja de este turno no está abierta');
           }
         } else {
           const ownOpenRegister = await tx.cashRegister.findFirst({
-            where: { status: 'OPEN', userId: data.userId },
+            where: { status: 'OPEN', userId },
           });
           cashRegisterId = ownOpenRegister?.id;
         }
@@ -102,7 +116,7 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
             paymentMethod: data.paymentMethod,
             amountPaid: data.amountPaid,
             change: change > 0 ? change : 0,
-            userId: data.userId,
+            userId,
             cashRegisterId,
             customerId: data.customerId, // Para ventas fiadas
             // Pago mixto
@@ -181,7 +195,7 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
                   stockBefore: componentProduct.stock,
                   stockAfter: newStock,
                   productId: componentProduct.id,
-                  userId: data.userId,
+                  userId,
                   saleId: sale.id,
                 },
               });
@@ -212,7 +226,7 @@ export function registerSaleHandlers(ipcMain: IpcMain): void {
                 stockBefore: product.stock,
                 stockAfter: newStock,
                 productId: item.productId,
-                userId: data.userId,
+                userId,
                 saleId: sale.id,
               },
             });

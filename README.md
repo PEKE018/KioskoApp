@@ -2,9 +2,9 @@
 
 > **Vendé más rápido. Controlá tu stock. Cerrá caja sin errores.**
 
-Sistema de gestión completo para comercios minoristas: punto de venta, stock, caja registradora, fiado de clientes e impresión de tickets — todo en una sola app, sin internet, sin cuotas.
+Sistema de gestión completo para comercios minoristas: punto de venta, stock, caja registradora y fiado de clientes — todo en una sola app, sin internet, sin cuotas.
 
-![Versión](https://img.shields.io/badge/versión-2.5.0-blue)
+![Versión](https://img.shields.io/badge/versión-2.2.17-blue)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-lightgrey?logo=windows)
 ![Stack](https://img.shields.io/badge/stack-Electron%20%2B%20React%20%2B%20TypeScript-61dafb?logo=react)
 ![DB](https://img.shields.io/badge/base%20de%20datos-SQLite-003B57?logo=sqlite)
@@ -59,12 +59,11 @@ Funciona **100% offline** — todos los datos se guardan localmente con backup a
 | 5 | **Categorías** | Organización visual con colores y reordenamiento |
 | 6 | **Clientes / Fiado** | Crédito a clientes, historial de deuda y registro de pagos |
 | 7 | **Reportes** | Ventas diarias, productos más vendidos, por cajero, por categoría |
-| 8 | **Impresión de Tickets** | Recibo al cliente y comanda para cocina/barra |
-| 9 | **Usuarios** | Alta/baja/edición de empleados, roles, PIN de acceso rápido |
-| 10 | **Configuración** | Datos del negocio, impresora, apariencia, sesión |
-| 11 | **Backup** | Copias automáticas y manuales, exportar e importar |
-| 12 | **Actualizaciones** | Sistema de actualización automática integrado |
-| 13 | **Licencias** | Trial de 10 días gratuito, activación por clave de máquina |
+| 8 | **Usuarios** | Alta/baja/edición de empleados, roles, PIN de acceso rápido |
+| 9 | **Configuración** | Datos del negocio, textos del ticket, apariencia, sesión |
+| 10 | **Backup** | Copias automáticas y manuales, exportar e importar |
+| 11 | **Actualizaciones** | Sistema de actualización automática integrado |
+| 12 | **Licencias** | Trial de 10 días gratuito y activación con clave por máquina |
 
 ---
 
@@ -88,11 +87,11 @@ Funciona **100% offline** — todos los datos se guardan localmente con backup a
 | Caja separada por rubro | ✅ | Productos con caja independiente configurable |
 | Múltiples cajeros / usuarios | ✅ | Cada venta queda asociada al cajero |
 | Roles (Admin / Cajero) | ✅ | Permisos diferenciados por rol |
-| PIN de acceso rápido | ✅ | 4 dígitos para cambio rápido de turno |
-| Impresión de ticket al cliente | ✅ | Impresora térmica 58mm o 80mm |
-| Impresión de comanda (barra/cocina) | ✅ | Formato simplificado con identificador de mesa |
-| Logo del negocio en ticket | ✅ | Imagen PNG/JPG cargada desde configuración |
-| Datos del negocio en ticket | ✅ | Nombre, dirección, teléfono, encabezado y pie |
+| PIN de acceso rápido | ✅ | 4 dígitos para cambio rápido de turno, con bloqueo por intentos fallidos |
+| Textos del ticket | ✅ | Encabezado y pie configurables (se usan cuando se habilite la impresión) |
+| Impresión de ticket al cliente | ⏳ | Pendiente: todavía no imprime |
+| Impresión de comanda (barra/cocina) | ⏳ | Pendiente |
+| Logo del negocio en ticket | ⏳ | Pendiente |
 | Reportes de ventas diarias | ✅ | Total, cantidad y desglose por método de pago |
 | Reporte de productos más vendidos | ✅ | Top N con filtro de rango de fechas |
 | Reporte por cajero / turno | ✅ | Performance individual por empleado |
@@ -384,7 +383,8 @@ npm run db:studio
 ## 🔐 Seguridad
 
 - Contraseñas hasheadas con bcrypt
-- PIN de 4 dígitos para cambio rápido de usuario
+- PIN de 4 dígitos con bloqueo temporal tras 5 intentos fallidos
+- La sesión vive en el proceso principal: el renderer no puede elegir quién opera
 - Logs de todos los movimientos de stock
 - Permisos diferenciados Admin/Cajero
 

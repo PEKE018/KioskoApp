@@ -235,7 +235,14 @@ async function checkRevocation(licenseId: string): Promise<PhoneHomeData> {
     clearTimeout(timeout);
 
     if (res.status === 404) {
-      return { status: 'revoked', dueDate: null, blocked: true, paymentStatus: 'unpaid', paymentUrl: null, plan: null };
+      // La licencia no está registrada en Firestore. La autenticidad ya la
+      // garantiza la firma Ed25519, así que un documento ausente NO significa
+      // "revocada": si no, cualquier licencia generada sin --register (o con
+      // el registro deshabilitado por las reglas de Firestore) quedaba
+      // bloqueada al instante. La revocación real es `status: 'revoked'` o
+      // `blocked: true` en el documento.
+      logger.warn('License', `Licencia no registrada en Firestore: ${licenseId}`);
+      return { ...EMPTY_PHONE_HOME, status: 'active' };
     }
     if (!res.ok) {
       logger.warn('License', `Phone-home HTTP ${res.status}`);
@@ -296,8 +303,10 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
     let lastCheck = checkState.lastOnlineCheck ? new Date(checkState.lastOnlineCheck) : null;
     const now = new Date();
 
-    // Si ya estaba marcado revocado localmente, no reintentar hasta que expire el intervalo
-    const phNeeded = forcePhoneHome || needsPhoneHome(lastCheck, now, PHONE_HOME_INTERVAL_DAYS);
+    // Si ya estaba marcado revocado localmente, reintentar siempre: así una
+    // licencia que no estaba registrada (404) o que el admin desbloqueó se
+    // recupera al arrancar, sin esperar 7 días ni el polling de 5 minutos.
+    const phNeeded = forcePhoneHome || checkState.revoked || needsPhoneHome(lastCheck, now, PHONE_HOME_INTERVAL_DAYS);
 
     let phoneHomeResult: PhoneHomeResult | null = null;
     let dueDate: string | null = checkState.dueDate;
@@ -331,6 +340,11 @@ async function validateLicense(forcePhoneHome: boolean = false): Promise<License
         paymentUrl = checkState.paymentUrl;
         if (!lastCheck) {
           lastCheck = new Date(newLastCheck);
+        }
+        // Si estaba revocada y no hay conexión, mantener la revocación: una
+        // caída de red no debe desbloquear una licencia revocada confirmada.
+        if (checkState.revoked) {
+          phoneHomeResult = 'revoked';
         }
       }
     } else if (checkState.revoked) {
