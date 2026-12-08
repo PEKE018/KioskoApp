@@ -37,9 +37,27 @@ interface Sale {
 interface Payment {
   id: string;
   amount: number;
+  paymentMethod: string;
+  mixedPaymentMethod1?: string | null;
+  mixedPaymentAmount1?: number | null;
+  mixedPaymentMethod2?: string | null;
+  mixedPaymentAmount2?: number | null;
   notes?: string;
+  user?: { name: string } | null;
   createdAt: string;
 }
+
+const paymentMethodLabels: Record<string, string> = {
+  CASH: 'Efectivo',
+  DEBIT: 'Débito',
+  CREDIT: 'Crédito',
+  TRANSFER: 'Transferencia',
+  MIXED: 'Mixto',
+  OTHER: 'Otro',
+  UNKNOWN: 'No informado',
+};
+
+const mixedPaymentMethods = ['CASH', 'DEBIT', 'CREDIT', 'TRANSFER'] as const;
 
 interface CustomerDetail extends Customer {
   sales: Sale[];
@@ -63,6 +81,11 @@ export default function CustomersPage() {
     notes: '',
   });
   const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [mixedPaymentMethod1, setMixedPaymentMethod1] = useState('CASH');
+  const [mixedPaymentAmount1, setMixedPaymentAmount1] = useState('');
+  const [mixedPaymentMethod2, setMixedPaymentMethod2] = useState('TRANSFER');
+  const [mixedPaymentAmount2, setMixedPaymentAmount2] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
 
   // Cargar clientes
@@ -143,21 +166,48 @@ export default function CustomersPage() {
       return;
     }
 
+    const mixedAmount1 = parseFloat(mixedPaymentAmount1);
+    const mixedAmount2 = parseFloat(mixedPaymentAmount2);
+    if (
+      paymentMethod === 'MIXED' &&
+      (
+        mixedPaymentMethod1 === mixedPaymentMethod2 ||
+        !Number.isFinite(mixedAmount1) ||
+        !Number.isFinite(mixedAmount2) ||
+        mixedAmount1 <= 0 ||
+        mixedAmount2 <= 0 ||
+        Math.abs(mixedAmount1 + mixedAmount2 - amount) > 0.01
+      )
+    ) {
+      setMessage({ type: 'error', text: 'Verifique los medios y montos del pago mixto' });
+      return;
+    }
+
     try {
       const result = await (window as any).api.customers.registerPayment({
         customerId: selectedCustomer.id,
         amount,
+        paymentMethod,
+        mixedPaymentMethod1: paymentMethod === 'MIXED' ? mixedPaymentMethod1 : undefined,
+        mixedPaymentAmount1: paymentMethod === 'MIXED' ? mixedAmount1 : undefined,
+        mixedPaymentMethod2: paymentMethod === 'MIXED' ? mixedPaymentMethod2 : undefined,
+        mixedPaymentAmount2: paymentMethod === 'MIXED' ? mixedAmount2 : undefined,
         notes: paymentNotes,
-      }) as { success: boolean };
+      }) as { success: boolean; error?: string };
 
       if (result.success) {
         setMessage({ type: 'success', text: `Pago de $${amount.toFixed(0)} registrado` });
         setShowPaymentModal(false);
         setPaymentAmount('');
+        setPaymentMethod('CASH');
+        setMixedPaymentAmount1('');
+        setMixedPaymentAmount2('');
         setPaymentNotes('');
         // Refrescar datos
         handleViewCustomer(selectedCustomer.id);
         loadCustomers();
+      } else {
+        setMessage({ type: 'error', text: result.error || 'Error al registrar pago' });
       }
     } catch (error) {
       setMessage({ type: 'error', text: 'Error al registrar pago' });
@@ -455,6 +505,18 @@ export default function CustomersPage() {
                         <div className="flex justify-between items-start">
                           <div>
                             <p className="text-sm text-app-muted">{formatDate(payment.createdAt)}</p>
+                            <p className="text-xs text-app-muted">
+                              Medio: {paymentMethodLabels[payment.paymentMethod] || payment.paymentMethod}
+                              {payment.paymentMethod === 'MIXED' && (
+                                <>
+                                  {' '}({paymentMethodLabels[payment.mixedPaymentMethod1 || ''] || payment.mixedPaymentMethod1} {formatPrice(payment.mixedPaymentAmount1 || 0)}
+                                  {' / '}{paymentMethodLabels[payment.mixedPaymentMethod2 || ''] || payment.mixedPaymentMethod2} {formatPrice(payment.mixedPaymentAmount2 || 0)})
+                                </>
+                              )}
+                            </p>
+                            <p className="text-xs text-app-muted">
+                              Registrado por: {payment.user?.name || 'No informado'}
+                            </p>
                             {payment.notes && (
                               <p className="text-xs text-app-muted">{payment.notes}</p>
                             )}
@@ -537,6 +599,67 @@ export default function CustomersPage() {
                   </button>
                 </div>
               </div>
+
+              <div>
+                <label className="block text-sm font-medium text-app-muted mb-1">
+                  Medio de pago *
+                </label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="input w-full"
+                >
+                  <option value="CASH">Efectivo</option>
+                  <option value="DEBIT">Tarjeta de débito</option>
+                  <option value="CREDIT">Tarjeta de crédito</option>
+                  <option value="TRANSFER">Transferencia</option>
+                  <option value="MIXED">Pago mixto</option>
+                  <option value="OTHER">Otro</option>
+                </select>
+              </div>
+
+              {paymentMethod === 'MIXED' && (
+                <div className="space-y-3 rounded-lg border border-app-border bg-app-bg p-3">
+                  <p className="text-sm text-app-muted">
+                    Indicá cuánto pagó con cada medio. La suma debe coincidir con el monto total.
+                  </p>
+                  {[1, 2].map((part) => {
+                    const isFirst = part === 1;
+                    const method = isFirst ? mixedPaymentMethod1 : mixedPaymentMethod2;
+                    const otherMethod = isFirst ? mixedPaymentMethod2 : mixedPaymentMethod1;
+                    const setMethod = isFirst ? setMixedPaymentMethod1 : setMixedPaymentMethod2;
+                    const amountValue = isFirst ? mixedPaymentAmount1 : mixedPaymentAmount2;
+                    const setAmount = isFirst ? setMixedPaymentAmount1 : setMixedPaymentAmount2;
+
+                    return (
+                      <div key={part} className="grid grid-cols-2 gap-2">
+                        <select
+                          value={method}
+                          onChange={(e) => setMethod(e.target.value)}
+                          className="input min-w-0"
+                        >
+                          {mixedPaymentMethods
+                            .filter((option) => option === method || option !== otherMethod)
+                            .map((option) => (
+                              <option key={option} value={option}>
+                                {paymentMethodLabels[option]}
+                              </option>
+                            ))}
+                        </select>
+                        <input
+                          type="number"
+                          value={amountValue}
+                          onChange={(e) => setAmount(e.target.value)}
+                          className="input min-w-0"
+                          placeholder="Monto"
+                          min="0.01"
+                          step="0.01"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-app-muted mb-1">

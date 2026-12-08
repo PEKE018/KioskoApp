@@ -207,6 +207,17 @@ describe('migrateLegacyFile: KioskoApp 1.0.19 → StockPOS', () => {
     );
     expect(columnsOf(hoisted.paths.target, 'User')).toContain('requirePasswordChange');
     expect(columnsOf(hoisted.paths.target, 'CashRegister')).toContain('separateCashTotal');
+    expect(columnsOf(hoisted.paths.target, 'CreditPayment')).toEqual(
+      expect.arrayContaining([
+        'paymentMethod',
+        'mixedPaymentMethod1',
+        'mixedPaymentAmount1',
+        'mixedPaymentMethod2',
+        'mixedPaymentAmount2',
+        'userId',
+        'cashRegisterId',
+      ])
+    );
     expect(tablesOf(hoisted.paths.target)).toContain('ComboComponent');
 
     // Datos concretos intactos
@@ -215,6 +226,13 @@ describe('migrateLegacyFile: KioskoApp 1.0.19 → StockPOS', () => {
     expect(p).toMatchObject({ name: 'Coca Cola 500ml', price: 1800, stock: 48 });
     const cust = db.prepare(`SELECT balance FROM "Customer" WHERE id='cu1'`).get() as { balance: number };
     expect(cust.balance).toBe(1500);
+    const payment = db.prepare(`SELECT amount, paymentMethod, userId, cashRegisterId FROM "CreditPayment" WHERE id='cp1'`).get() as {
+      amount: number;
+      paymentMethod: string;
+      userId: string | null;
+      cashRegisterId: string | null;
+    };
+    expect(payment).toEqual({ amount: 500, paymentMethod: 'UNKNOWN', userId: null, cashRegisterId: null });
     db.close();
 
     // Backup con timestamp, idéntico al original

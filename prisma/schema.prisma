@@ -29,6 +29,7 @@ model User {
   sales          Sale[]
   stockMovements StockMovement[]
   cashRegisters  CashRegister[]
+  creditPayments CreditPayment[]
 
   @@index([username])
   @@index([pin])
@@ -244,7 +245,7 @@ model CashRegister {
   // Montos
   initialAmount Float     // Monto inicial al abrir
   finalAmount   Float?    // Monto final al cerrar
-  salesTotal    Float     @default(0) // Total de ventas en efectivo (caja general)
+  salesTotal    Float     @default(0) // Ingresos en efectivo de ventas y pagos de fiado
   separateCashTotal Float @default(0) // Total de ventas de productos de caja aparte
   
   // Diferencia
@@ -261,6 +262,7 @@ model CashRegister {
 
   // Ventas de este turno
   sales         Sale[]
+  creditPayments CreditPayment[]
 
   @@index([openedAt])
   @@index([userId])
@@ -296,18 +298,31 @@ model Customer {
 }
 
 model CreditPayment {
-  id         String   @id @default(uuid())
-  amount     Float    // Monto pagado
-  notes      String?  // Notas del pago
-  
+  id                    String   @id @default(uuid())
+  amount                Float    // Monto pagado
+  paymentMethod         String   @default("UNKNOWN")
+  mixedPaymentMethod1   String?
+  mixedPaymentAmount1   Float?
+  mixedPaymentMethod2   String?
+  mixedPaymentAmount2   Float?
+  notes                 String?  // Notas del pago
+
   // Cliente
-  customerId String
-  customer   Customer @relation(fields: [customerId], references: [id])
-  
-  createdAt  DateTime @default(now())
+  customerId            String
+  customer              Customer @relation(fields: [customerId], references: [id])
+
+  // Usuario y caja que recibieron el pago; opcionales para registros históricos.
+  userId                String?
+  user                  User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  cashRegisterId        String?
+  cashRegister          CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: SetNull)
+
+  createdAt             DateTime @default(now())
 
   @@index([customerId])
   @@index([createdAt])
+  @@index([userId])
+  @@index([cashRegisterId])
 }
 
 // ============================================

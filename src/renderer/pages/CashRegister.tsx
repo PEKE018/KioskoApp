@@ -25,12 +25,27 @@ const paymentMethodLabels: Record<string, string> = {
   TRANSFER: 'Transferencia',
   FIADO: 'Fiado',
   OTHER: 'Otro',
+  UNKNOWN: 'No informado',
 };
 
 interface PaymentMethodBreakdownEntry {
   method: string;
   total: number;
   products: SeparateCashProduct[];
+}
+
+interface CreditPaymentSummary {
+  id: string;
+  amount: number;
+  paymentMethod: string;
+  mixedPaymentMethod1: string | null;
+  mixedPaymentAmount1: number | null;
+  mixedPaymentMethod2: string | null;
+  mixedPaymentAmount2: number | null;
+  notes: string | null;
+  createdAt: string;
+  customer: { name: string };
+  user: { name: string } | null;
 }
 
 interface CashRegister {
@@ -48,6 +63,8 @@ interface CashRegister {
   separateCashProducts?: SeparateCashProduct[];
   generalCashTotal?: number;
   paymentMethodBreakdown?: PaymentMethodBreakdownEntry[];
+  creditPayments?: CreditPaymentSummary[];
+  creditPaymentsTotal?: number;
 }
 
 interface CashRegisterResult {
@@ -268,6 +285,55 @@ export default function CashRegisterPage() {
     });
   };
 
+  const formatCreditPaymentMethod = (payment: CreditPaymentSummary) => {
+    if (payment.paymentMethod !== 'MIXED') {
+      return paymentMethodLabels[payment.paymentMethod] || payment.paymentMethod;
+    }
+
+    const firstMethod = paymentMethodLabels[payment.mixedPaymentMethod1 || ''] || payment.mixedPaymentMethod1;
+    const secondMethod = paymentMethodLabels[payment.mixedPaymentMethod2 || ''] || payment.mixedPaymentMethod2;
+    return `Mixto: ${firstMethod} ${formatPrice(payment.mixedPaymentAmount1 || 0)} / ${secondMethod} ${formatPrice(payment.mixedPaymentAmount2 || 0)}`;
+  };
+
+  const renderCreditPayments = (cash: CashRegister) => {
+    const payments = cash.creditPayments || [];
+    if (payments.length === 0) {
+      return (
+        <div className="rounded-lg border border-app-border bg-app-bg p-4 text-sm text-app-muted">
+          No hay pagos de cuenta registrados en esta caja.
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between rounded-lg bg-app-primary/10 px-3 py-2">
+          <span className="text-sm text-app-muted">Total recibido por cuenta</span>
+          <span className="font-bold font-price">{formatPrice(cash.creditPaymentsTotal || 0)}</span>
+        </div>
+        <p className="text-xs text-app-muted">
+          Solo el efectivo recibido se suma al monto físico de la caja.
+        </p>
+        {payments.map((payment) => (
+          <div key={payment.id} className="rounded-lg bg-app-bg p-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <p className="font-medium">{payment.customer.name}</p>
+                <p className="text-xs text-app-muted">{formatDate(payment.createdAt)}</p>
+                <p className="text-xs text-app-muted">Medio: {formatCreditPaymentMethod(payment)}</p>
+                <p className="text-xs text-app-muted">
+                  Registrado por: {payment.user?.name || 'No informado'}
+                </p>
+                {payment.notes && <p className="mt-1 text-xs text-app-muted">{payment.notes}</p>}
+              </div>
+              <span className="font-bold font-price text-stock-ok">{formatPrice(payment.amount)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
   const renderSeparateCashTable = (products: SeparateCashProduct[]) => {
     if (products.length === 0) {
       return (
@@ -396,7 +462,7 @@ export default function CashRegisterPage() {
                 </div>
               </div>
 
-              {currentCash.separateCashTotal && currentCash.separateCashTotal > 0 && (
+              {(currentCash.separateCashTotal ?? 0) > 0 && (
                 <div className="rounded-lg border border-emerald-500/30 bg-emerald-600/10 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -450,6 +516,11 @@ export default function CashRegisterPage() {
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-app-muted">Total por Medio de Pago</h3>
                 {renderPaymentMethodBreakdown(currentCash.paymentMethodBreakdown)}
+              </div>
+
+              <div>
+                <h3 className="mb-2 text-sm font-semibold text-app-muted">Pagos recibidos de cuenta</h3>
+                {renderCreditPayments(currentCash)}
               </div>
 
               <div className="rounded-lg border border-app-primary/30 bg-app-primary/10 p-4">
@@ -838,6 +909,13 @@ export default function CashRegisterPage() {
                     <h4 className="text-lg font-semibold">Total por Medio de Pago</h4>
                   </div>
                   {renderPaymentMethodBreakdown(detailCash.paymentMethodBreakdown)}
+                </div>
+
+                <div>
+                  <div className="mb-3 flex items-center justify-between gap-4">
+                    <h4 className="text-lg font-semibold">Pagos recibidos de cuenta</h4>
+                  </div>
+                  {renderCreditPayments(detailCash)}
                 </div>
 
                 <div>

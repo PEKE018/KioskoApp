@@ -1,6 +1,7 @@
 import { IpcMain } from 'electron';
 import { logger } from '../utils/logger';
 import { prisma } from '../database/init';
+import { getCurrentSession } from './authHandlers';
 
 interface CreateCustomerData {
   name: string;
@@ -18,8 +19,18 @@ interface UpdateCustomerData {
 interface RegisterPaymentData {
   customerId: string;
   amount: number;
+  paymentMethod: string;
+  mixedPaymentMethod1?: string;
+  mixedPaymentAmount1?: number;
+  mixedPaymentMethod2?: string;
+  mixedPaymentAmount2?: number;
   notes?: string;
 }
+
+const CREDIT_PAYMENT_METHODS = new Set(['CASH', 'DEBIT', 'CREDIT', 'TRANSFER', 'MIXED', 'OTHER']);
+const MIXED_PAYMENT_METHODS = new Set(['CASH', 'DEBIT', 'CREDIT', 'TRANSFER']);
+
+class NoOpenCashRegisterError extends Error {}
 
 export function registerCustomerHandlers(ipcMain: IpcMain): void {
   // Obtener todos los clientes
@@ -57,7 +68,8 @@ export function registerCustomerHandlers(ipcMain: IpcMain): void {
           },
           payments: {
             orderBy: { createdAt: 'desc' },
-            take: 50
+            take: 50,
+            include: { user: { select: { name: true } } }
           }
         }
       });
@@ -120,18 +132,72 @@ export function registerCustomerHandlers(ipcMain: IpcMain): void {
 
   // Registrar pago de cliente
   ipcMain.handle('customers:registerPayment', async (_, data: RegisterPaymentData) => {
+    const session = getCurrentSession();
+    if (!session) {
+      return { success: false, error: 'Sesión no iniciada' };
+    }
+
+    if (!data || !Number.isFinite(data.amount) || data.amount <= 0) {
+      return { success: false, error: 'Ingrese un monto válido' };
+    }
+
+    if (!CREDIT_PAYMENT_METHODS.has(data.paymentMethod)) {
+      return { success: false, error: 'Seleccione un medio de pago válido' };
+    }
+
+    if (data.paymentMethod === 'MIXED') {
+      const amount1 = data.mixedPaymentAmount1;
+      const amount2 = data.mixedPaymentAmount2;
+      if (
+        !data.mixedPaymentMethod1 ||
+        !data.mixedPaymentMethod2 ||
+        !MIXED_PAYMENT_METHODS.has(data.mixedPaymentMethod1) ||
+        !MIXED_PAYMENT_METHODS.has(data.mixedPaymentMethod2) ||
+        data.mixedPaymentMethod1 === data.mixedPaymentMethod2 ||
+        typeof amount1 !== 'number' ||
+        !Number.isFinite(amount1) ||
+        typeof amount2 !== 'number' ||
+        !Number.isFinite(amount2) ||
+        (amount1 ?? 0) <= 0 ||
+        (amount2 ?? 0) <= 0 ||
+        Math.abs((amount1 ?? 0) + (amount2 ?? 0) - data.amount) > 0.01
+      ) {
+        return { success: false, error: 'Verifique los medios y montos del pago mixto' };
+      }
+    }
+
+    const cashAmount = data.paymentMethod === 'CASH'
+      ? data.amount
+      : data.paymentMethod === 'MIXED'
+        ? (data.mixedPaymentMethod1 === 'CASH' ? data.mixedPaymentAmount1 ?? 0 : 0) +
+          (data.mixedPaymentMethod2 === 'CASH' ? data.mixedPaymentAmount2 ?? 0 : 0)
+        : 0;
+
     try {
       const result = await prisma.$transaction(async (tx) => {
-        // Crear el pago
+        const cashRegister = await tx.cashRegister.findFirst({
+          where: { status: 'OPEN', userId: session.userId },
+        });
+
+        if (!cashRegister) {
+          throw new NoOpenCashRegisterError('Abrí la caja de tu turno antes de registrar un pago de fiado');
+        }
+
         const payment = await tx.creditPayment.create({
           data: {
             customerId: data.customerId,
             amount: data.amount,
-            notes: data.notes
+            paymentMethod: data.paymentMethod,
+            mixedPaymentMethod1: data.paymentMethod === 'MIXED' ? data.mixedPaymentMethod1 : null,
+            mixedPaymentAmount1: data.paymentMethod === 'MIXED' ? data.mixedPaymentAmount1 : null,
+            mixedPaymentMethod2: data.paymentMethod === 'MIXED' ? data.mixedPaymentMethod2 : null,
+            mixedPaymentAmount2: data.paymentMethod === 'MIXED' ? data.mixedPaymentAmount2 : null,
+            notes: data.notes?.trim() || null,
+            userId: session.userId,
+            cashRegisterId: cashRegister.id,
           }
         });
 
-        // Actualizar balance del cliente
         const customer = await tx.customer.update({
           where: { id: data.customerId },
           data: {
@@ -139,11 +205,21 @@ export function registerCustomerHandlers(ipcMain: IpcMain): void {
           }
         });
 
+        if (cashAmount > 0) {
+          await tx.cashRegister.update({
+            where: { id: cashRegister.id },
+            data: { salesTotal: { increment: cashAmount } },
+          });
+        }
+
         return { payment, customer };
       });
 
       return { success: true, data: result };
     } catch (error) {
+      if (error instanceof NoOpenCashRegisterError) {
+        return { success: false, error: error.message };
+      }
       logger.error('Customer', '\Error registering payment:', error);
       return { success: false, error: 'Error al registrar pago' };
     }

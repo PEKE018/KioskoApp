@@ -220,7 +220,13 @@ Si escanea un código nuevo:
 2. Seleccione el cliente con deuda
 3. Clic en **Registrar Pago**
 4. Ingrese el monto pagado
-5. El saldo se actualiza automáticamente
+5. Seleccione el medio de pago; si es mixto, indique el monto de cada medio
+6. El saldo se actualiza y el pago queda asociado al cliente, al cajero y a la caja abierta de su turno
+
+Para registrar un pago debe haber una caja abierta. En **Caja Registradora** aparece
+la sección **Pagos recibidos de cuenta**, con el monto, el cliente, el medio de pago
+y quién lo registró. Solo la parte pagada en efectivo se suma al efectivo esperado;
+los otros medios quedan registrados sin alterar el efectivo físico.
 
 ### Ver deudas
 - En la lista de clientes, verá el saldo de cada uno

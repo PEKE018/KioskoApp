@@ -182,13 +182,24 @@ CREATE INDEX IF NOT EXISTS "StockMovement_type_idx" ON "StockMovement"("type");
 CREATE TABLE IF NOT EXISTS "CreditPayment" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "amount" REAL NOT NULL,
+    "paymentMethod" TEXT NOT NULL DEFAULT 'UNKNOWN',
+    "mixedPaymentMethod1" TEXT,
+    "mixedPaymentAmount1" REAL,
+    "mixedPaymentMethod2" TEXT,
+    "mixedPaymentAmount2" REAL,
     "notes" TEXT,
     "customerId" TEXT NOT NULL,
+    "userId" TEXT,
+    "cashRegisterId" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT "CreditPayment_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+    CONSTRAINT "CreditPayment_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "CreditPayment_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "CreditPayment_cashRegisterId_fkey" FOREIGN KEY ("cashRegisterId") REFERENCES "CashRegister" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "CreditPayment_customerId_idx" ON "CreditPayment"("customerId");
 CREATE INDEX IF NOT EXISTS "CreditPayment_createdAt_idx" ON "CreditPayment"("createdAt");
+CREATE INDEX IF NOT EXISTS "CreditPayment_userId_idx" ON "CreditPayment"("userId");
+CREATE INDEX IF NOT EXISTS "CreditPayment_cashRegisterId_idx" ON "CreditPayment"("cashRegisterId");
 
 -- Tabla AppConfig
 CREATE TABLE IF NOT EXISTS "AppConfig" (
@@ -407,6 +418,41 @@ export async function runAdditiveMigrations(prisma: PrismaClient): Promise<void>
     } catch (e) {
       // Columna ya existe, ignorar
     }
+
+    const creditPaymentColumns = [
+      ['paymentMethod', `TEXT NOT NULL DEFAULT 'UNKNOWN'`],
+      ['mixedPaymentMethod1', 'TEXT'],
+      ['mixedPaymentAmount1', 'REAL'],
+      ['mixedPaymentMethod2', 'TEXT'],
+      ['mixedPaymentAmount2', 'REAL'],
+      ['userId', `TEXT REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE`],
+      ['cashRegisterId', `TEXT REFERENCES "CashRegister"("id") ON DELETE SET NULL ON UPDATE CASCADE`],
+    ] as const;
+
+    for (const [column, definition] of creditPaymentColumns) {
+      try {
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE "CreditPayment" ADD COLUMN "${column}" ${definition};`
+        );
+        logger.info('Database', `Columna ${column} agregada a CreditPayment`);
+      } catch (error) {
+        const errorMessage = String(error);
+        if (errorMessage.includes('duplicate column') || errorMessage.includes('already exists')) {
+          logger.debug('Database', `Columna ${column} ya existe en CreditPayment`);
+          continue;
+        }
+
+        logger.error('Database', `Error agregando ${column} a CreditPayment`, error);
+        throw error;
+      }
+    }
+
+    await prisma.$executeRawUnsafe(
+      'CREATE INDEX IF NOT EXISTS "CreditPayment_userId_idx" ON "CreditPayment"("userId");'
+    );
+    await prisma.$executeRawUnsafe(
+      'CREATE INDEX IF NOT EXISTS "CreditPayment_cashRegisterId_idx" ON "CreditPayment"("cashRegisterId");'
+    );
     
     logger.info('Database', 'Migraciones de esquema completadas');
 }

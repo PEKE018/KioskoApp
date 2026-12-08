@@ -416,6 +416,15 @@ async function buildCashRegisterDetails(cashRegisterId: string) {
   const { separateCashTotal, separateCashProducts } = calculateSeparateCashBreakdown(salesWithItems);
   const generalCashTotal = cashRegister.salesTotal - separateCashTotal;
   const paymentMethodBreakdown = calculatePaymentMethodBreakdown(salesWithItems);
+  const creditPayments = await prisma.creditPayment.findMany({
+    where: { cashRegisterId },
+    include: {
+      customer: { select: { name: true } },
+      user: { select: { name: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  const creditPaymentsTotal = creditPayments.reduce((total, payment) => total + payment.amount, 0);
 
   return {
     ...cashRegisterWithUser,
@@ -423,6 +432,8 @@ async function buildCashRegisterDetails(cashRegisterId: string) {
     separateCashProducts,
     generalCashTotal,
     paymentMethodBreakdown,
+    creditPayments,
+    creditPaymentsTotal,
   };
 }
 
